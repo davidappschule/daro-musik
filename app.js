@@ -1,26 +1,31 @@
-// Gäste-Seite: suchen, wünschen, Liste live anzeigen
+// Gäste-Seite: Vorschläge beim Tippen, wünschen, abstimmen, Liste live
 
-// Jedes Handy bekommt eine feste Kennung (bleibt auch nach Neuladen gleich)
+// ---------- Kleine Helfer für den Speicher im Browser ----------
+function readStore(key, fallback) {
+  try {
+    const v = localStorage.getItem(key);
+    return v === null ? fallback : JSON.parse(v);
+  } catch (e) {
+    return fallback;
+  }
+}
+function writeStore(key, value) {
+  try { localStorage.setItem(key, JSON.stringify(value)); } catch (e) {}
+}
+
+// Jedes Handy bekommt eine feste, zufällige Kennung
 function deviceId() {
-  let id = null;
-  try { id = localStorage.getItem("daroDevice"); } catch (e) {}
+  let id = readStore("daroDevice", null);
   if (!id) {
-    id = (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + "-" + Math.random().toString(36).slice(2)).replace(/[^A-Za-z0-9-]/g, "");
-    try { localStorage.setItem("daroDevice", id); } catch (e) {}
+    id = (crypto.randomUUID ? crypto.randomUUID() : Date.now() + "-" + Math.random().toString(36).slice(2)).replace(/[^A-Za-z0-9-]/g, "");
+    writeStore("daroDevice", id);
   }
   return id;
 }
 const DEVICE = deviceId();
 
-// Eigene Wünsche merken, damit sie markiert werden können
-function myWishes() {
-  try { return JSON.parse(localStorage.getItem("daroWishes") || "[]"); } catch (e) { return []; }
-}
-function rememberWish(id) {
-  const list = myWishes();
-  list.push(id);
-  try { localStorage.setItem("daroWishes", JSON.stringify(list.slice(-50))); } catch (e) {}
-}
+let myWishes = readStore("daroWishes", []); // eigene Wunsch-IDs
+let myVotes = readStore("daroVotes", {});   // Wunsch-ID -> 1 / -1
 
 const $ = (id) => document.getElementById(id);
 let state = null;
@@ -31,7 +36,7 @@ async function api(path, options = {}) {
     headers: { "Content-Type": "application/json", "X-Device-Id": DEVICE, ...(options.headers || {}) },
   });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || "Da ging etwas schief. Bitte nochmal versuchen.");
+  if (!res.ok) throw new Error(data.error || "Das hat nicht geklappt. Bitte nochmal versuchen.");
   return data;
 }
 
@@ -44,157 +49,230 @@ function toast(text) {
   toastTimer = setTimeout(() => t.classList.remove("show"), 4000);
 }
 
-// Eine Song-Zeile bauen (nur textContent, damit nichts Fremdes ausgeführt wird)
-function songRow(track, opts = {}) {
-  const row = document.createElement("div");
-  row.className = "song" + (opts.now ? " now" : "") + (opts.button ? " result" : "");
-  if (opts.pos) {
-    const pos = document.createElement("div");
-    pos.className = "pos";
-    pos.textContent = opts.pos;
-    row.appendChild(pos);
-  }
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text !== undefined) e.textContent = text;
+  return e;
+}
+
+function cover(track, cls) {
   if (track.image) {
-    const img = document.createElement("img");
+    const img = el("img", cls);
     img.src = track.image;
     img.alt = "";
     img.loading = "lazy";
-    row.appendChild(img);
-  } else {
-    const ph = document.createElement("div");
-    ph.className = "noimg";
-    row.appendChild(ph);
+    return img;
   }
-  const info = document.createElement("div");
-  info.className = "info";
-  const title = document.createElement("div");
-  title.className = "title";
-  title.textContent = track.title;
-  const artist = document.createElement("div");
-  artist.className = "artist";
-  artist.textContent = track.artist;
-  info.append(title, artist);
-  // Spotify verlangt einen Link zurück zum Song
-  const sp = document.createElement("a");
-  sp.className = "splink";
-  sp.href = "https://open.spotify.com/track/" + encodeURIComponent(track.id);
-  sp.target = "_blank";
-  sp.rel = "noopener";
-  sp.textContent = "Auf Spotify ansehen";
-  info.appendChild(sp);
-  if (opts.badge) {
-    const b = document.createElement("span");
-    b.className = "badge";
-    b.textContent = opts.badge;
-    info.appendChild(b);
-  }
-  row.appendChild(info);
-  if (opts.button) row.appendChild(opts.button);
-  return row;
+  return el("div", cls);
 }
 
-function render() {
+function spotifyLink(track) {
+  const a = el("a", "sp", "Auf Spotify ansehen");
+  a.href = "https://open.spotify.com/track/" + encodeURIComponent(track.id);
+  a.target = "_blank";
+  a.rel = "noopener";
+  return a;
+}
+
+function info(track, tagText, tagSoft) {
+  const box = el("div", "info");
+  box.append(el("div", "t", track.title), el("div", "a", track.artist));
+  if (tagText) box.appendChild(el("span", "tag" + (tagSoft ? " soft" : ""), tagText));
+  const sp = spotifyLink(track);
+  sp.style.display = "block";
+  box.appendChild(sp);
+  return box;
+}
+
+// ---------- Läuft gerade ----------
+function renderNow() {
+  const box = $("now");
+  box.replaceChildren();
+  if (!state || !state.now || !state.now.track) {
+    box.appendChild(el("p", "idle", "Gleich geht es los."));
+    return;
+  }
+  const t = state.now.track;
+  const wrap = el("div", "nowplaying");
+  wrap.appendChild(cover(t, "cover"));
+  const txt = el("div");
+  txt.append(
+    el("div", "label", state.now.isPlaying ? "Läuft gerade" : "Pausiert"),
+    el("div", "title", t.title),
+    el("div", "artist", t.artist),
+    spotifyLink(t)
+  );
+  wrap.appendChild(txt);
+  box.appendChild(wrap);
+}
+
+// ---------- Warteliste ----------
+function renderQueue() {
+  const list = $("queue");
+  list.replaceChildren();
   if (!state) return;
-  $("closed").classList.toggle("hidden", state.open);
+  const mine = new Set(myWishes);
 
-  const nowBox = $("now");
-  nowBox.replaceChildren();
-  if (state.now && state.now.track) {
-    nowBox.appendChild(songRow(state.now.track, { now: true }));
-  } else {
-    nowBox.innerHTML = '<div class="empty">Gerade läuft nichts.</div>';
+  if (state.upNext) {
+    const li = el("li", "row nopos");
+    li.append(cover(state.upNext.track, "cover"), info(state.upNext.track, "Kommt gleich"));
+    li.appendChild(el("div"));
+    list.appendChild(li);
   }
 
-  const mine = new Set(myWishes());
-  const qBox = $("queue");
-  qBox.replaceChildren();
-  const items = [];
-  if (state.upNext) items.push({ ...state.upNext, next: true });
-  for (const w of state.queue) items.push(w);
-  if (!items.length) {
-    qBox.innerHTML = '<div class="empty">Noch keine Wünsche. Fang doch an!</div>';
-  }
-  items.forEach((w, i) => {
-    let badge = null;
-    if (mine.has(w.wishId)) badge = "Von diesem Handy";
-    if (w.next) badge = badge ? "Kommt gleich · " + badge : "Kommt gleich";
-    qBox.appendChild(songRow(w.track, { pos: String(i + 1), badge }));
+  state.queue.forEach((w, i) => {
+    const li = el("li", "row");
+    li.appendChild(el("div", "pos", String(i + 1)));
+    li.appendChild(cover(w.track, "cover"));
+    li.appendChild(info(w.track, mine.has(w.wishId) ? "Ihr Wunsch" : null, true));
+    li.appendChild(voteBox(w));
+    list.appendChild(li);
   });
-  markResults();
+
+  if (!state.upNext && !state.queue.length) {
+    list.appendChild(el("li", "empty", "Noch keine Wünsche. Suchen Sie oben Ihren ersten Song."));
+  }
 }
 
-// In den Suchergebnissen zeigen, was schon auf der Liste ist
-function markResults() {
-  if (!state) return;
-  const onList = new Set(state.queue.map((w) => w.track.id));
-  if (state.upNext) onList.add(state.upNext.track.id);
-  document.querySelectorAll("#results button[data-id]").forEach((btn) => {
-    if (btn.dataset.done) return;
-    if (onList.has(btn.dataset.id)) {
-      btn.textContent = "Auf der Liste";
-      btn.disabled = true;
+function voteBox(w) {
+  const box = el("div", "vote");
+  const mineVote = myVotes[w.wishId] || 0;
+  const up = el("button", "up" + (mineVote === 1 ? " on" : ""), "▲");
+  up.setAttribute("aria-label", "Hoch stimmen für " + w.track.title);
+  up.setAttribute("aria-pressed", mineVote === 1 ? "true" : "false");
+  const down = el("button", "down" + (mineVote === -1 ? " on" : ""), "▼");
+  down.setAttribute("aria-label", "Runter stimmen für " + w.track.title);
+  down.setAttribute("aria-pressed", mineVote === -1 ? "true" : "false");
+  up.addEventListener("click", () => sendVote(w, mineVote === 1 ? 0 : 1));
+  down.addEventListener("click", () => sendVote(w, mineVote === -1 ? 0 : -1));
+  box.append(up, el("div", "n", String(w.score)), down);
+  return box;
+}
+
+async function sendVote(w, value) {
+  const before = myVotes[w.wishId] || 0;
+  // sofort anzeigen, dann senden
+  if (value === 0) delete myVotes[w.wishId];
+  else myVotes[w.wishId] = value;
+  w.score += value - before;
+  renderQueue();
+  try {
+    await api("/api/vote", { method: "POST", body: JSON.stringify({ wishId: w.wishId, value }) });
+    writeStore("daroVotes", myVotes);
+  } catch (e) {
+    if (before === 0) delete myVotes[w.wishId];
+    else myVotes[w.wishId] = before;
+    toast(e.message);
+    loadOnce();
+  }
+}
+
+// ---------- Suche mit Vorschlägen beim Tippen ----------
+let lastResults = [];
+let searchTimer = null;
+let searchSeq = 0;
+
+async function runSearch(q, fromTyping) {
+  const seq = ++searchSeq;
+  if (!fromTyping) {
+    $("searchBtn").disabled = true;
+    $("searchBtn").textContent = "Sucht …";
+  }
+  try {
+    const { results } = await api("/api/search?q=" + encodeURIComponent(q));
+    if (seq !== searchSeq) return; // eine neuere Suche läuft schon
+    lastResults = results;
+    renderResults(results.length ? null : "Nichts gefunden. Vielleicht anders schreiben?");
+  } catch (e) {
+    if (seq === searchSeq) toast(e.message);
+  } finally {
+    if (!fromTyping) {
+      $("searchBtn").disabled = false;
+      $("searchBtn").textContent = "Suchen";
     }
-  });
+  }
+}
+
+function renderResults(emptyText) {
+  const list = $("results");
+  list.replaceChildren();
+  $("searchHint").classList.toggle("hidden", lastResults.length > 0 || !!emptyText);
+  if (emptyText) {
+    list.appendChild(el("li", "empty", emptyText));
+    return;
+  }
+  const onList = new Set((state ? state.queue : []).map((w) => w.track.id));
+  if (state && state.upNext) onList.add(state.upNext.track.id);
+  for (const t of lastResults) {
+    const li = el("li", "row result");
+    li.append(cover(t, "cover"), info(t));
+    const b = el("button", "wish", onList.has(t.id) ? "Hoch stimmen" : "Wünschen");
+    b.addEventListener("click", () => wish(t, b));
+    li.appendChild(b);
+    list.appendChild(li);
+  }
 }
 
 async function wish(track, btn) {
   btn.disabled = true;
-  btn.textContent = "…";
   try {
     const r = await api("/api/wish", { method: "POST", body: JSON.stringify({ trackId: track.id }) });
-    if (r.ok) {
-      rememberWish(r.wishId);
-      btn.textContent = "✓ Gewünscht";
-      btn.dataset.done = "1";
-    } else {
-      btn.textContent = "Auf der Liste";
+    if (r.wishId && r.vote) {
+      myVotes[r.wishId] = r.vote;
+      writeStore("daroVotes", myVotes);
     }
+    if (r.ok && !r.upvoted) {
+      myWishes.push(r.wishId);
+      myWishes = myWishes.slice(-50);
+      writeStore("daroWishes", myWishes);
+    }
+    btn.textContent = r.upvoted ? "Gestimmt" : r.ok ? "Gewünscht" : "Steht schon drauf";
+    btn.classList.add("done");
     toast(r.message);
-    render();
+    renderQueue();
   } catch (e) {
     btn.disabled = false;
-    btn.textContent = "Wünschen";
     toast(e.message);
   }
 }
 
-$("searchForm").addEventListener("submit", async (ev) => {
+$("q").addEventListener("input", () => {
+  clearTimeout(searchTimer);
+  const q = $("q").value.trim();
+  if (q.length < 3) {
+    lastResults = [];
+    $("results").replaceChildren();
+    $("searchHint").classList.remove("hidden");
+    return;
+  }
+  searchTimer = setTimeout(() => runSearch(q, true), 450);
+});
+
+$("searchForm").addEventListener("submit", (ev) => {
   ev.preventDefault();
+  clearTimeout(searchTimer);
   const q = $("q").value.trim();
   if (q.length < 2) {
     toast("Bitte mindestens 2 Buchstaben eingeben.");
     return;
   }
   $("q").blur(); // Tastatur zuklappen
-  const btn = $("searchBtn");
-  btn.disabled = true;
-  btn.textContent = "Suche läuft …";
-  try {
-    const { results } = await api("/api/search?q=" + encodeURIComponent(q));
-    const box = $("results");
-    box.replaceChildren();
-    $("resultsBox").classList.remove("hidden");
-    if (!results.length) {
-      box.innerHTML = '<div class="empty">Nichts gefunden. Vielleicht anders schreiben?</div>';
-    }
-    for (const t of results) {
-      const b = document.createElement("button");
-      b.textContent = "Wünschen";
-      b.dataset.id = t.id;
-      b.addEventListener("click", () => wish(t, b));
-      box.appendChild(songRow(t, { button: b }));
-    }
-    markResults();
-    $("resultsBox").scrollIntoView({ behavior: "smooth", block: "start" });
-  } catch (e) {
-    toast(e.message);
-  } finally {
-    btn.disabled = false;
-    btn.textContent = "Suchen";
-  }
+  runSearch(q, false);
 });
 
-// Live-Verbindung: die Liste aktualisiert sich von selbst
+// ---------- Live-Verbindung ----------
+function apply(newState) {
+  state = newState;
+  $("closed").classList.toggle("hidden", state.open);
+  // Stimmen zu Wünschen, die es nicht mehr gibt, vergessen
+  const ids = new Set(state.queue.map((w) => w.wishId));
+  for (const id of Object.keys(myVotes)) if (!ids.has(id)) delete myVotes[id];
+  writeStore("daroVotes", myVotes);
+  renderNow();
+  renderQueue();
+}
+
 let ws = null;
 let pollTimer = null;
 function connect() {
@@ -207,10 +285,7 @@ function connect() {
   }
   ws.onmessage = (ev) => {
     if (ev.data === "pong") return;
-    try {
-      state = JSON.parse(ev.data);
-      render();
-    } catch (e) {}
+    try { apply(JSON.parse(ev.data)); } catch (e) {}
   };
   ws.onopen = () => stopPolling();
   ws.onclose = () => {
@@ -220,10 +295,7 @@ function connect() {
   };
 }
 async function loadOnce() {
-  try {
-    state = await api("/api/state");
-    render();
-  } catch (e) {}
+  try { apply(await api("/api/state")); } catch (e) {}
 }
 function startPolling() {
   if (pollTimer) return;
@@ -235,7 +307,6 @@ function stopPolling() {
   clearInterval(pollTimer);
   pollTimer = null;
 }
-// Handy wieder entsperrt: sofort neu verbinden
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible") {
     loadOnce();

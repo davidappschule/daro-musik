@@ -4,56 +4,101 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex">
+  <meta name="theme-color" content="#1b2440">
   <title>Musikwünsche Admin</title>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <main>
-    <h1>Admin</h1>
-    <p class="sub">Musikwünsche steuern</p>
-
-    <form id="loginBox" class="panel">
-      <label for="pw">Passwort</label>
-      <input id="pw" type="password" autocomplete="current-password">
-      <button type="submit">Anmelden</button>
-    </form>
-
-    <div id="adminBox" class="hidden">
-      <h2>1. Spotify</h2>
-      <div class="panel">
-        <div id="spotifyStatus">…</div>
-        <button id="connectBtn" class="secondary">Mit Spotify verbinden</button>
+  <header class="stage">
+    <div class="wrap">
+      <div class="brand">
+        <h1>Admin</h1>
+        <small>DaRo VT Musikwünsche</small>
       </div>
-
-      <h2>2. Ersatz-Playlist</h2>
-      <div class="panel">
-        <div id="fallbackStatus" class="artist">…</div>
-        <input id="fallback" type="text" placeholder="Spotify-Link zur Playlist einfügen">
-        <button id="saveFallback" class="secondary">Speichern</button>
-      </div>
-
-      <h2>3. Party</h2>
-      <div class="panel">
-        <div id="runStatus">…</div>
-        <div class="row">
-          <button id="startBtn">Party starten</button>
-          <button id="stopBtn" class="secondary">Automatik stoppen</button>
-        </div>
-        <div id="lastError" class="bad hidden"></div>
-      </div>
-
-      <h2>Läuft gerade</h2>
-      <div id="now" class="list"></div>
-
-      <h2>Warteliste</h2>
-      <div id="queue" class="list"></div>
-
-      <p><button id="logoutBtn" class="secondary">Abmelden</button></p>
+      <div id="now"></div>
     </div>
-  </main>
+  </header>
+
+  <section class="section" id="loginBox">
+    <div class="wrap">
+      <form id="loginForm" class="panel">
+        <label for="pw"><strong>Passwort</strong></label>
+        <input id="pw" type="password" autocomplete="current-password">
+        <button type="submit">Anmelden</button>
+      </form>
+    </div>
+  </section>
+
+  <div id="adminBox" class="hidden">
+    <section class="section">
+      <div class="wrap panel">
+        <h2>Musik steuern</h2>
+        <div class="btnrow">
+          <button id="skipBtn">Song überspringen</button>
+          <button id="pauseBtn" class="quiet">Pause</button>
+          <button id="resumeBtn" class="quiet">Weiter</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="wrap">
+        <h2>Warteliste</h2>
+        <div id="queue"></div>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="wrap panel">
+        <h2>No-Go-Künstler</h2>
+        <p class="hint" style="margin:0">Diese Künstler tauchen in der Suche nicht auf und können nicht gewünscht werden.</p>
+        <form id="nogoForm" class="searchrow">
+          <input id="nogoName" type="text" placeholder="Name des Künstlers">
+          <button type="submit">Sperren</button>
+        </form>
+        <div id="nogoList" class="chips"></div>
+        <h2 style="margin-top:10px">Gesperrte Songs</h2>
+        <div id="nogoTracks" class="chips"></div>
+        <h2 style="margin-top:10px">Gesperrte Handys</h2>
+        <div id="blockedInfo" class="hint" style="margin:0"></div>
+        <div class="btnrow"><button id="unblockBtn" class="quiet">Alle Handys wieder freigeben</button></div>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="wrap panel">
+        <h2>Party</h2>
+        <div id="runStatus"></div>
+        <div class="btnrow">
+          <button id="startBtn">Party starten</button>
+          <button id="stopBtn" class="quiet">Automatik stoppen</button>
+        </div>
+        <p class="hint" style="margin:0">„Party starten“ spielt die Ersatz-Playlist ab und reiht ab dann Wünsche automatisch ein. „Automatik stoppen“ lässt die Musik weiterlaufen, gibt aber keine Wünsche mehr an Spotify.</p>
+        <div id="lastError" class="status-bad hidden"></div>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="wrap panel">
+        <h2>Ersatz-Playlist</h2>
+        <div id="fallbackStatus" class="hint" style="margin:0"></div>
+        <input id="fallback" type="text" placeholder="Spotify-Link zur Playlist einfügen">
+        <button id="saveFallback" class="quiet">Playlist speichern</button>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="wrap panel">
+        <h2>Spotify-Verbindung</h2>
+        <div id="spotifyStatus"></div>
+        <button id="connectBtn" class="quiet">Mit Spotify verbinden</button>
+        <button id="logoutBtn" class="quiet">Abmelden</button>
+      </div>
+    </section>
+  </div>
 
   <footer>
-    <p><a href="impressum.html">Impressum</a> · <a href="datenschutz.html">Datenschutz</a></p>
+    <div class="wrap"><p><a href="index.html">Zur Gäste-Seite</a><a href="impressum.html">Impressum</a><a href="datenschutz.html">Datenschutz</a></p></div>
   </footer>
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>

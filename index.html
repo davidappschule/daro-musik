@@ -3,40 +3,52 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#1b2440">
   <title>Musikwünsche</title>
+  <link rel="preload" href="atkinson-400.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="bricolage-800.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <main>
-    <h1>Musikwünsche</h1>
-    <p class="sub">Song suchen, antippen, fertig.</p>
+  <header class="stage">
+    <div class="wrap">
+      <div class="brand">
+        <h1>Musikwünsche</h1>
+        <small>DaRo VT</small>
+      </div>
+      <div id="now"><p class="idle">Gleich geht es los.</p></div>
+    </div>
+  </header>
 
-    <div id="closed" class="banner hidden">Die Musikwünsche sind gerade noch geschlossen.</div>
+  <div id="closed" class="closed hidden"><div class="wrap">Die Musikwünsche sind gerade geschlossen.</div></div>
 
-    <form id="searchForm" class="searchbox" autocomplete="off">
-      <input id="q" type="search" placeholder="Song oder Künstler" enterkeyhint="search" aria-label="Song oder Künstler">
-      <button type="submit" id="searchBtn">Suchen</button>
-    </form>
+  <section class="search">
+    <div class="wrap">
+      <form id="searchForm" autocomplete="off">
+        <label for="q">Welchen Song möchten Sie hören?</label>
+        <div class="searchrow">
+          <input id="q" type="search" placeholder="Titel oder Künstler" enterkeyhint="search">
+          <button type="submit" id="searchBtn">Suchen</button>
+        </div>
+      </form>
+      <p id="searchHint" class="hint">Schon beim Tippen erscheinen Vorschläge.</p>
+      <ul id="results" class="rows"></ul>
+    </div>
+  </section>
 
-    <section id="resultsBox" class="hidden">
-      <h2>Ergebnisse</h2>
-      <div id="results" class="list"></div>
-    </section>
-
-    <section>
-      <h2>Läuft gerade</h2>
-      <div id="now" class="list"><div class="empty">Gerade läuft nichts.</div></div>
-    </section>
-
-    <section>
+  <section class="section">
+    <div class="wrap">
       <h2>Als Nächstes</h2>
-      <div id="queue" class="list"><div class="empty">Noch keine Wünsche. Fang doch an!</div></div>
-    </section>
-  </main>
+      <p class="hint" style="margin-top:0">Mit den Pfeilen stimmen Sie ab. Was oben steht, läuft zuerst.</p>
+      <ul id="queue" class="rows"></ul>
+    </div>
+  </section>
 
   <footer>
-    <p>Songdaten und Cover stammen von Spotify.</p>
-    <p><a href="impressum.html">Impressum</a> · <a href="datenschutz.html">Datenschutz</a></p>
+    <div class="wrap">
+      <p>Songdaten und Cover stammen von Spotify.</p>
+      <p><a href="impressum.html">Impressum</a><a href="datenschutz.html">Datenschutz</a></p>
+    </div>
   </footer>
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
