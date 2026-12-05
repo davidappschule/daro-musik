@@ -1,0 +1,19 @@
+# Einstellungen für das Backend (Cloudflare Worker)
+name = "daro-musik"
+main = "src/index.js"
+compatibility_date = "2025-09-01"
+
+[vars]
+# Adresse der Gäste-Seite (dorthin geht es nach dem Spotify-Login zurück)
+SITE_URL = "https://musik.darovt.de"
+SPOTIFY_API = "https://api.spotify.com/v1"
+SPOTIFY_ACCOUNTS = "https://accounts.spotify.com"
+
+# Der "Speicher" der Party (Warteliste, Spotify-Zugang, Einstellungen)
+[[durable_objects.bindings]]
+name = "PARTY"
+class_name = "Party"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Party"]

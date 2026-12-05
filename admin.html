@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Musikwünsche Admin</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main>
+    <h1>Admin</h1>
+    <p class="sub">Musikwünsche steuern</p>
+
+    <form id="loginBox" class="panel">
+      <label for="pw">Passwort</label>
+      <input id="pw" type="password" autocomplete="current-password">
+      <button type="submit">Anmelden</button>
+    </form>
+
+    <div id="adminBox" class="hidden">
+      <h2>1. Spotify</h2>
+      <div class="panel">
+        <div id="spotifyStatus">…</div>
+        <button id="connectBtn" class="secondary">Mit Spotify verbinden</button>
+      </div>
+
+      <h2>2. Ersatz-Playlist</h2>
+      <div class="panel">
+        <div id="fallbackStatus" class="artist">…</div>
+        <input id="fallback" type="text" placeholder="Spotify-Link zur Playlist einfügen">
+        <button id="saveFallback" class="secondary">Speichern</button>
+      </div>
+
+      <h2>3. Party</h2>
+      <div class="panel">
+        <div id="runStatus">…</div>
+        <div class="row">
+          <button id="startBtn">Party starten</button>
+          <button id="stopBtn" class="secondary">Automatik stoppen</button>
+        </div>
+        <div id="lastError" class="bad hidden"></div>
+      </div>
+
+      <h2>Läuft gerade</h2>
+      <div id="now" class="list"></div>
+
+      <h2>Warteliste</h2>
+      <div id="queue" class="list"></div>
+
+      <p><button id="logoutBtn" class="secondary">Abmelden</button></p>
+    </div>
+  </main>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script src="config.js"></script>
+  <script src="admin.js"></script>
+</body>
+</html>
