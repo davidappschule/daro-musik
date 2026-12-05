@@ -218,6 +218,27 @@ button.secondary {
 
 .row button { flex: 1; }
 
+.splink {
+  display: block;
+  font-size: 0.75rem;
+  color: var(--muted);
+  margin-top: 2px;
+}
+
+footer {
+  max-width: 640px;
+  margin: 0 auto;
+  padding: 0 16px 40px;
+  color: var(--muted);
+  font-size: 0.85rem;
+  text-align: center;
+}
+
+footer a { color: var(--muted); }
+
+.legal h2 { margin-top: 24px; }
+.legal p, .legal li { font-size: 0.9rem; }
+
 .ok { color: var(--accent-dark); font-weight: 700; }
 .bad { color: #a32020; font-weight: 700; }
 .hidden { display: none !important; }

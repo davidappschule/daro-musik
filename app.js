@@ -74,6 +74,14 @@ function songRow(track, opts = {}) {
   artist.className = "artist";
   artist.textContent = track.artist;
   info.append(title, artist);
+  // Spotify verlangt einen Link zurück zum Song
+  const sp = document.createElement("a");
+  sp.className = "splink";
+  sp.href = "https://open.spotify.com/track/" + encodeURIComponent(track.id);
+  sp.target = "_blank";
+  sp.rel = "noopener";
+  sp.textContent = "Auf Spotify ansehen";
+  info.appendChild(sp);
   if (opts.badge) {
     const b = document.createElement("span");
     b.className = "badge";
