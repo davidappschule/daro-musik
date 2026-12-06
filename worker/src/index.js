@@ -6,7 +6,7 @@
 import { DurableObject } from "cloudflare:workers";
 
 // ---------- Einstellungen ----------
-const VERSION = "7.1";                 // damit man von außen prüfen kann, ob das Update hochgeladen ist
+const VERSION = "7.2";                 // damit man von außen prüfen kann, ob das Update hochgeladen ist
 const MAX_OPEN_WISHES = 10;          // offene Wünsche pro Handy
 const WISH_BATCH = 5;                // so viele Wünsche gehen direkt hintereinander
 const WISH_PAUSE_MS = 2 * 60 * 1000; // danach diese Pause
@@ -370,9 +370,33 @@ export class Party extends DurableObject {
     }
     if (upNext) playing = upNext.track.title;
     await this.spotify("POST", "/me/player/next");
-    await this.ctx.storage.setAlarm(Date.now() + 2500);
-    await this.broadcast();
+    await this.syncNow();
     return { ok: true, playing };
+  }
+
+  // Nach Überspringen/Pause sofort nachschauen, was läuft, und allen Handys zeigen.
+  // Klappt auch, wenn die Automatik aus ist.
+  async syncNow() {
+    await new Promise((r) => setTimeout(r, 1200)); // Spotify braucht kurz zum Umschalten
+    try {
+      const pb = await this.spotify("GET", "/me/player?additional_types=track");
+      if (pb && pb.item) {
+        const prev = await this.load("now", null);
+        let upNext = await this.load("upNext", null);
+        let wishId = prev && prev.track && prev.track.id === pb.item.id ? prev.wishId || null : null;
+        if (upNext && upNext.track.id === pb.item.id) {
+          wishId = upNext.wishId;
+          await this.save("upNext", null);
+        }
+        const remaining = Math.max(0, pb.item.duration_ms - pb.progress_ms);
+        await this.save("now", { track: toTrack(pb.item), isPlaying: !!pb.is_playing, endsAt: Date.now() + remaining, wishId });
+      }
+    } catch (e) {
+      // nicht schlimm, die Automatik schaut später sowieso nach
+    }
+    const settings = await this.load("settings", {});
+    if (settings.running) await this.ctx.storage.setAlarm(Date.now() + 2000);
+    await this.broadcast();
   }
 
   async pause(body) {
@@ -383,6 +407,7 @@ export class Party extends DurableObject {
       // Spotify meldet 403, wenn es schon läuft bzw. schon pausiert ist. Das ist kein echter Fehler.
       if (!/Fehler 403/.test(e.message)) throw e;
     }
+    await this.syncNow();
     await this.ctx.storage.setAlarm(Date.now() + 2000);
     return { ok: true };
   }

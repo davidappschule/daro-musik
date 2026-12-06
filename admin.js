@@ -246,7 +246,7 @@ function simple(id, path, body, doneText) {
     try {
       const r = await api(path, body);
       toast(typeof doneText === "function" ? doneText(r) : doneText);
-      setTimeout(() => refresh().catch(() => {}), 1500);
+      refresh().catch(() => {});
     } catch (e) {
       toast(e.message);
     } finally {
@@ -479,6 +479,37 @@ if (params.get("spotify") === "fehler") toast("Spotify-Verbindung hat nicht gekl
 if (params.has("spotify")) history.replaceState(null, "", location.pathname);
 
 if (getToken()) refresh().catch((e) => toast(e.message));
+
+// Live-Verbindung: Sobald sich etwas ändert (Songwechsel, neuer Wunsch, Vote), sofort neu laden
+let liveWs = null;
+let liveTimer = null;
+function liveConnect() {
+  if (liveWs && liveWs.readyState <= 1) return;
+  try {
+    liveWs = new WebSocket(API_BASE.replace(/^http/, "ws") + "/api/live");
+  } catch (e) {
+    return;
+  }
+  liveWs.onmessage = (ev) => {
+    if (ev.data === "pong" || !getToken()) return;
+    clearTimeout(liveTimer);
+    liveTimer = setTimeout(() => refresh().catch(() => {}), 300);
+  };
+  liveWs.onclose = () => {
+    liveWs = null;
+    if (document.visibilityState === "visible") setTimeout(liveConnect, 5000);
+  };
+}
+liveConnect();
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible") {
+    liveConnect();
+    if (getToken()) refresh().catch(() => {});
+  }
+});
+setInterval(() => {
+  if (liveWs && liveWs.readyState === 1) liveWs.send("ping");
+}, 50000);
 setInterval(() => {
   if (getToken() && document.visibilityState === "visible") refresh().catch(() => {});
 }, 10000);
