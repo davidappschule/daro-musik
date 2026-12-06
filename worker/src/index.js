@@ -6,7 +6,7 @@
 import { DurableObject } from "cloudflare:workers";
 
 // ---------- Einstellungen ----------
-const VERSION = "7";                 // damit man von außen prüfen kann, ob das Update hochgeladen ist
+const VERSION = "7.1";                 // damit man von außen prüfen kann, ob das Update hochgeladen ist
 const MAX_OPEN_WISHES = 10;          // offene Wünsche pro Handy
 const WISH_BATCH = 5;                // so viele Wünsche gehen direkt hintereinander
 const WISH_PAUSE_MS = 2 * 60 * 1000; // danach diese Pause
