@@ -717,3 +717,15 @@ button.closed-on {
   color: #fff;
   border-color: var(--bad);
 }
+
+
+/* Spotify-Logo: offizielles schwarzes Logo auf hellem Grund, mit Freiraum drumherum */
+.spotify-credit {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.spotify-credit a { margin: 0; display: inline-block; padding: 6px 0; }
+.spotify-credit img { width: 90px; height: auto; display: block; }
