@@ -1,0 +1,19 @@
+# Einstellungen für das Backend (Cloudflare Worker).
+# Diese Datei im Hauptordner sorgt dafür, dass Cloudflare beim automatischen Hochladen
+# immer den Backend-Code aus dem Ordner "worker" nimmt (und nicht die Webseite).
+name = "daro-musik"
+main = "worker/src/index.js"
+compatibility_date = "2025-09-01"
+
+[vars]
+SITE_URL = "https://musik.darovt.de"
+SPOTIFY_API = "https://api.spotify.com/v1"
+SPOTIFY_ACCOUNTS = "https://accounts.spotify.com"
+
+[[durable_objects.bindings]]
+name = "PARTY"
+class_name = "Party"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Party"]
