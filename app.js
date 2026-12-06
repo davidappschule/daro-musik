@@ -67,6 +67,21 @@ function cover(track, cls) {
   return el("div", cls);
 }
 
+const SVG_NS = "http://www.w3.org/2000/svg";
+function icon(path) {
+  const svg = document.createElementNS(SVG_NS, "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("aria-hidden", "true");
+  const p = document.createElementNS(SVG_NS, "path");
+  p.setAttribute("d", path);
+  svg.appendChild(p);
+  return svg;
+}
+const ICON_UP = "M6 15l6-6 6 6";
+const ICON_DOWN = "M6 9l6 6 6-6";
+const ICON_PLUS = "M12 5v14M5 12h14";
+const ICON_CHECK = "M5 12.5l4.5 4.5L19 7.5";
+
 function spotifyLink(track) {
   const a = el("a", "sp", "Auf Spotify ansehen");
   a.href = "https://open.spotify.com/track/" + encodeURIComponent(track.id);
@@ -131,18 +146,20 @@ function renderQueue() {
   });
 
   if (!state.upNext && !state.queue.length) {
-    list.appendChild(el("li", "empty", "Noch keine Wünsche. Suchen Sie oben Ihren ersten Song."));
+    list.appendChild(el("li", "empty", "Noch keine Wünsche."));
   }
 }
 
 function voteBox(w) {
   const box = el("div", "vote");
   const mineVote = myVotes[w.wishId] || 0;
-  const up = el("button", "up" + (mineVote === 1 ? " on" : ""), "▲");
-  up.setAttribute("aria-label", "Hoch stimmen für " + w.track.title);
+  const up = el("button", "up" + (mineVote === 1 ? " on" : ""));
+  up.appendChild(icon(ICON_UP));
+  up.setAttribute("aria-label", "Voten für " + w.track.title);
   up.setAttribute("aria-pressed", mineVote === 1 ? "true" : "false");
-  const down = el("button", "down" + (mineVote === -1 ? " on" : ""), "▼");
-  down.setAttribute("aria-label", "Runter stimmen für " + w.track.title);
+  const down = el("button", "down" + (mineVote === -1 ? " on" : ""));
+  down.appendChild(icon(ICON_DOWN));
+  down.setAttribute("aria-label", "Gegen " + w.track.title + " voten");
   down.setAttribute("aria-pressed", mineVote === -1 ? "true" : "false");
   up.addEventListener("click", () => sendVote(w, mineVote === 1 ? 0 : 1));
   down.addEventListener("click", () => sendVote(w, mineVote === -1 ? 0 : -1));
@@ -173,31 +190,34 @@ let lastResults = [];
 let searchTimer = null;
 let searchSeq = 0;
 
-async function runSearch(q, fromTyping) {
+async function runSearch(q) {
   const seq = ++searchSeq;
-  if (!fromTyping) {
-    $("searchBtn").disabled = true;
-    $("searchBtn").textContent = "Sucht …";
-  }
   try {
     const { results } = await api("/api/search?q=" + encodeURIComponent(q));
     if (seq !== searchSeq) return; // eine neuere Suche läuft schon
     lastResults = results;
-    renderResults(results.length ? null : "Nichts gefunden. Vielleicht anders schreiben?");
+    renderResults(results.length ? null : "Nichts gefunden.");
   } catch (e) {
     if (seq === searchSeq) toast(e.message);
-  } finally {
-    if (!fromTyping) {
-      $("searchBtn").disabled = false;
-      $("searchBtn").textContent = "Suchen";
-    }
   }
+}
+
+function clearResults() {
+  lastResults = [];
+  $("results").replaceChildren();
+  $("results").classList.add("hidden");
+}
+
+function addButton(path) {
+  const b = el("button", "add");
+  b.appendChild(icon(path));
+  return b;
 }
 
 function renderResults(emptyText) {
   const list = $("results");
   list.replaceChildren();
-  $("searchHint").classList.toggle("hidden", lastResults.length > 0 || !!emptyText);
+  list.classList.remove("hidden");
   if (emptyText) {
     list.appendChild(el("li", "empty", emptyText));
     return;
@@ -205,11 +225,13 @@ function renderResults(emptyText) {
   const onList = new Set((state ? state.queue : []).map((w) => w.track.id));
   if (state && state.upNext) onList.add(state.upNext.track.id);
   for (const t of lastResults) {
-    const li = el("li", "row result");
-    li.append(cover(t, "cover"), info(t));
-    const b = el("button", "wish", onList.has(t.id) ? "Hoch stimmen" : "Wünschen");
+    const li = el("li", "result");
+    const box = el("div", "info");
+    box.append(el("div", "t", t.title), el("div", "a", t.artist), spotifyLink(t));
+    const b = addButton(onList.has(t.id) ? ICON_UP : ICON_PLUS);
+    b.setAttribute("aria-label", (onList.has(t.id) ? "Voten für " : "Wünschen: ") + t.title);
     b.addEventListener("click", () => wish(t, b));
-    li.appendChild(b);
+    li.append(cover(t, "cover"), box, b);
     list.appendChild(li);
   }
 }
@@ -227,7 +249,7 @@ async function wish(track, btn) {
       myWishes = myWishes.slice(-50);
       writeStore("daroWishes", myWishes);
     }
-    btn.textContent = r.upvoted ? "Gestimmt" : r.ok ? "Gewünscht" : "Steht schon drauf";
+    btn.replaceChildren(icon(ICON_CHECK));
     btn.classList.add("done");
     toast(r.message);
     renderQueue();
@@ -240,25 +262,20 @@ async function wish(track, btn) {
 $("q").addEventListener("input", () => {
   clearTimeout(searchTimer);
   const q = $("q").value.trim();
-  if (q.length < 3) {
-    lastResults = [];
-    $("results").replaceChildren();
-    $("searchHint").classList.remove("hidden");
+  if (q.length < 2) {
+    clearResults();
     return;
   }
-  searchTimer = setTimeout(() => runSearch(q, true), 450);
+  searchTimer = setTimeout(() => runSearch(q), 400);
 });
 
 $("searchForm").addEventListener("submit", (ev) => {
   ev.preventDefault();
   clearTimeout(searchTimer);
   const q = $("q").value.trim();
-  if (q.length < 2) {
-    toast("Bitte mindestens 2 Buchstaben eingeben.");
-    return;
-  }
-  $("q").blur(); // Tastatur zuklappen
-  runSearch(q, false);
+  if (q.length < 2) return;
+  $("q").blur(); // Tastatur zuklappen, Treffer sichtbar machen
+  runSearch(q);
 });
 
 // ---------- Live-Verbindung ----------

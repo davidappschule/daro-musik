@@ -7,7 +7,7 @@
   <title>Musikwünsche</title>
   <link rel="preload" href="atkinson-400.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="bricolage-800.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="style.css?v=4">
 </head>
 <body>
   <header class="stage">
@@ -24,22 +24,17 @@
 
   <section class="search">
     <div class="wrap">
-      <form id="searchForm" autocomplete="off">
-        <label for="q">Welchen Song möchten Sie hören?</label>
-        <div class="searchrow">
-          <input id="q" type="search" placeholder="Titel oder Künstler" enterkeyhint="search">
-          <button type="submit" id="searchBtn">Suchen</button>
-        </div>
+      <form id="searchForm" class="searchfield" autocomplete="off" role="search">
+        <svg class="mag" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg>
+        <input id="q" type="search" placeholder="Song oder Künstler suchen" enterkeyhint="search" aria-label="Song oder Künstler suchen">
       </form>
-      <p id="searchHint" class="hint">Schon beim Tippen erscheinen Vorschläge.</p>
-      <ul id="results" class="rows"></ul>
+      <ul id="results" class="results hidden"></ul>
     </div>
   </section>
 
   <section class="section">
     <div class="wrap">
       <h2>Als Nächstes</h2>
-      <p class="hint" style="margin-top:0">Mit den Pfeilen stimmen Sie ab. Was oben steht, läuft zuerst.</p>
       <ul id="queue" class="rows"></ul>
     </div>
   </section>
@@ -53,7 +48,7 @@
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script src="config.js"></script>
-  <script src="app.js"></script>
+  <script src="config.js?v=4"></script>
+  <script src="app.js?v=4"></script>
 </body>
 </html>

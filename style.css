@@ -136,14 +136,115 @@ img { display: block; }
 .search {
   background: var(--paper);
   border-bottom: 1px solid var(--line);
-  padding: 20px 0 18px;
+  padding: 18px 0;
 }
 
-.search label {
-  display: block;
-  font-weight: 700;
-  margin-bottom: 8px;
+.searchfield {
+  position: relative;
 }
+
+.searchfield .mag {
+  position: absolute;
+  left: 16px;
+  top: 50%;
+  width: 24px;
+  height: 24px;
+  transform: translateY(-50%);
+  fill: none;
+  stroke: var(--muted);
+  stroke-width: 2.4;
+  stroke-linecap: round;
+  pointer-events: none;
+}
+
+.searchfield input[type="search"] {
+  padding-left: 52px;
+  border: none;
+  background: var(--ground);
+  border-radius: 999px;
+  height: 58px;
+}
+
+.searchfield input[type="search"]:focus-visible {
+  outline: 3px solid var(--spot);
+  outline-offset: 0;
+  background: #fff;
+}
+
+.results {
+  list-style: none;
+  margin: 10px 0 0;
+  padding: 4px 0;
+}
+
+.result {
+  display: grid;
+  grid-template-columns: 52px 1fr auto;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 4px;
+  border-radius: 8px;
+}
+
+.result .cover {
+  width: 52px;
+  height: 52px;
+  border-radius: 4px;
+  object-fit: cover;
+  background: var(--ground);
+}
+
+.result .t {
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.result .a {
+  color: var(--muted);
+  font-size: 0.9rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.result .info { min-width: 0; }
+
+/* runder Plus-Knopf zum Wünschen */
+.add {
+  min-height: 48px;
+  width: 48px;
+  height: 48px;
+  padding: 0;
+  justify-content: center;
+  border-radius: 999px;
+  border: 2px solid var(--stage);
+  background: transparent;
+  color: var(--stage);
+  font-size: 0.95rem;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.add svg {
+  width: 24px;
+  height: 24px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.add.done {
+  background: var(--spot);
+  border-color: var(--spot);
+  color: var(--stage);
+}
+
+.results .empty { padding: 10px 4px; }
 
 .searchrow {
   display: flex;
@@ -257,7 +358,8 @@ button.danger {
   overflow-wrap: anywhere;
 }
 
-.row .sp {
+.sp {
+  display: block;
   font-size: 0.72rem;
   color: var(--muted);
 }
@@ -278,49 +380,44 @@ button.danger {
   color: var(--muted);
 }
 
-/* Vorschläge: Knopf unter dem Titel, über die ganze Breite */
-.row.result { grid-template-columns: 56px 1fr; }
-.row.result .wish { grid-column: 1 / -1; width: 100%; }
-
-/* Wünschen-Knopf in den Vorschlägen */
-.row .wish {
-  min-height: 52px;
-  padding: 0 14px;
-  font-size: 0.95rem;
-}
-
-.row .wish.done {
-  background: var(--spot);
-  color: var(--stage);
-}
-
-/* ---------- Abstimmen ---------- */
+/* ---------- Abstimmen: schlichte Pfeile, aktiv gefüllt ---------- */
 .vote {
-  display: grid;
-  grid-template-rows: 44px auto 44px;
-  justify-items: center;
+  display: flex;
+  flex-direction: column;
   align-items: center;
-  width: 56px;
+  width: 52px;
 }
 
 .vote button {
-  width: 56px;
-  min-height: 44px;
+  width: 48px;
   height: 44px;
+  min-height: 44px;
   padding: 0;
-  background: var(--ground);
-  color: var(--ink);
-  border-radius: 8px;
-  font-size: 1.2rem;
-  line-height: 1;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  display: grid;
+  place-items: center;
 }
 
+.vote svg {
+  width: 26px;
+  height: 26px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.vote button:active { background: var(--ground); }
 .vote button.on.up { background: var(--spot); color: var(--stage); }
 .vote button.on.down { background: var(--stage); color: #fff; }
 
 .vote .n {
   font-weight: 700;
-  font-size: 1rem;
+  font-size: 1.05rem;
+  line-height: 1;
   padding: 2px 0;
 }
 

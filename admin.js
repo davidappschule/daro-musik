@@ -110,7 +110,7 @@ function renderQueue(st) {
     if (w.track.image) img.src = w.track.image;
     img.alt = "";
     const info = el("div", "info");
-    info.append(el("div", "t", w.track.title), el("div", "a", w.track.artist + "  (Stimmen: " + w.score + ")"));
+    info.append(el("div", "t", w.track.title), el("div", "a", w.track.artist + "  (Votes: " + w.score + ")"));
     top.append(el("div", "pos", String(i + 1)), img, info);
     const btns = el("div", "btnrow");
     btns.append(
@@ -162,7 +162,7 @@ async function refresh() {
   setStatus("runStatus", s.running, "Automatik läuft.", "Automatik ist aus.");
 
   const err = $("lastError");
-  if (s.lastError && s.running) {
+  if (s.lastError) {
     err.textContent = "Letzter Fehler um " + new Date(s.lastError.at).toLocaleTimeString("de-DE") + ": " + s.lastError.message;
     err.classList.remove("hidden");
   } else {
