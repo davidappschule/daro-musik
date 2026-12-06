@@ -7,7 +7,7 @@
   <title>Musikwünsche</title>
   <link rel="preload" href="atkinson-400.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="bricolage-800.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="style.css?v=4">
+  <link rel="stylesheet" href="style.css?v=7">
 </head>
 <body>
   <header class="stage">
@@ -16,13 +16,14 @@
         <h1>Musikwünsche</h1>
         <small>DaRo VT</small>
       </div>
+      <p id="eventName" class="event hidden"></p>
       <div id="now"><p class="idle">Gleich geht es los.</p></div>
     </div>
   </header>
 
   <div id="closed" class="closed hidden"><div class="wrap">Die Musikwünsche sind gerade geschlossen.</div></div>
 
-  <section class="search">
+  <section class="search" id="searchBox">
     <div class="wrap">
       <form id="searchForm" class="searchfield" autocomplete="off" role="search">
         <svg class="mag" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg>
@@ -39,6 +40,13 @@
     </div>
   </section>
 
+  <section class="section hidden" id="historyBox">
+    <div class="wrap">
+      <h2>Lief gerade</h2>
+      <ul id="history" class="rows"></ul>
+    </div>
+  </section>
+
   <footer>
     <div class="wrap">
       <p>Songdaten und Cover stammen von Spotify.</p>
@@ -46,9 +54,10 @@
     </div>
   </footer>
 
+  <div id="mine" class="mine hidden" role="status" aria-live="polite"></div>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script src="config.js?v=4"></script>
-  <script src="app.js?v=4"></script>
+  <script src="config.js?v=7"></script>
+  <script src="app.js?v=7"></script>
 </body>
 </html>

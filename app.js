@@ -122,6 +122,20 @@ function renderNow() {
   box.appendChild(wrap);
 }
 
+// ---------- Lief gerade ----------
+function renderHistory() {
+  const list = $("history");
+  const items = (state && state.history) || [];
+  $("historyBox").classList.toggle("hidden", !items.length);
+  list.replaceChildren();
+  for (const t of items) {
+    const li = el("li", "row nopos");
+    li.append(cover(t, "cover"), info(t));
+    li.appendChild(el("div"));
+    list.appendChild(li);
+  }
+}
+
 // ---------- Warteliste ----------
 function renderQueue() {
   const list = $("queue");
@@ -175,8 +189,9 @@ async function sendVote(w, value) {
   w.score += value - before;
   renderQueue();
   try {
-    await api("/api/vote", { method: "POST", body: JSON.stringify({ wishId: w.wishId, value }) });
+    const r = await api("/api/vote", { method: "POST", body: JSON.stringify({ wishId: w.wishId, value }) });
     writeStore("daroVotes", myVotes);
+    if (r.kicked) toast(r.message);
   } catch (e) {
     if (before === 0) delete myVotes[w.wishId];
     else myVotes[w.wishId] = before;
@@ -266,7 +281,7 @@ $("q").addEventListener("input", () => {
     clearResults();
     return;
   }
-  searchTimer = setTimeout(() => runSearch(q), 400);
+  searchTimer = setTimeout(() => runSearch(q), 300);
 });
 
 $("searchForm").addEventListener("submit", (ev) => {
@@ -279,15 +294,56 @@ $("searchForm").addEventListener("submit", (ev) => {
 });
 
 // ---------- Live-Verbindung ----------
+// Hinweis unten, wenn der eigene Wunsch gleich kommt oder gerade läuft
+function renderMine() {
+  const bar = $("mine");
+  const mine = new Set(myWishes);
+  let text = null;
+  let track = null;
+  if (state && state.now && state.now.wishId && mine.has(state.now.wishId)) {
+    text = "Ihr Wunsch läuft jetzt";
+    track = state.now.track;
+  } else if (state && state.upNext && mine.has(state.upNext.wishId)) {
+    text = "Ihr Wunsch kommt als Nächstes";
+    track = state.upNext.track;
+  }
+  document.body.classList.toggle("has-mine", !!text);
+  bar.classList.toggle("hidden", !text);
+  if (!text) return;
+  const inner = el("div", "inner");
+  if (track.image) {
+    const img = el("img");
+    img.src = track.image;
+    img.alt = "";
+    inner.appendChild(img);
+  }
+  const txt = el("div", "txt");
+  txt.append(el("div", null, text), el("div", null, track.title + ", " + track.artist));
+  inner.appendChild(txt);
+  bar.replaceChildren(inner);
+}
+
 function apply(newState) {
   state = newState;
-  $("closed").classList.toggle("hidden", state.open);
+  const ev = $("eventName");
+  ev.textContent = state.eventName || "";
+  ev.classList.toggle("hidden", !state.eventName);
+  // Geschlossen: Hinweis zeigen und Suche ausblenden
+  const closed = !state.open || state.wishesClosed;
+  $("closed").classList.toggle("hidden", !closed);
+  $("closed").querySelector(".wrap").textContent = state.wishesClosed
+    ? "Die Musikwünsche sind gerade geschlossen. Abstimmen geht weiterhin."
+    : "Die Musikwünsche sind gerade geschlossen.";
+  $("searchBox").classList.toggle("hidden", closed);
+  if (closed) clearResults();
+  renderHistory();
   // Stimmen zu Wünschen, die es nicht mehr gibt, vergessen
   const ids = new Set(state.queue.map((w) => w.wishId));
   for (const id of Object.keys(myVotes)) if (!ids.has(id)) delete myVotes[id];
   writeStore("daroVotes", myVotes);
   renderNow();
   renderQueue();
+  renderMine();
 }
 
 let ws = null;
@@ -333,6 +389,19 @@ document.addEventListener("visibilitychange", () => {
 setInterval(() => {
   if (ws && ws.readyState === 1) ws.send("ping");
 }, 50000);
+
+// VIP-Link: musik.darovt.de/?vip=CODE
+(async () => {
+  const code = new URLSearchParams(location.search).get("vip");
+  if (!code) return;
+  history.replaceState(null, "", location.pathname);
+  try {
+    const r = await api("/api/vip", { method: "POST", body: JSON.stringify({ code }) });
+    toast(r.message);
+  } catch (e) {
+    toast(e.message);
+  }
+})();
 
 loadOnce();
 connect();

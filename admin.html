@@ -6,7 +6,7 @@
   <meta name="robots" content="noindex">
   <meta name="theme-color" content="#1b2440">
   <title>Musikwünsche Admin</title>
-  <link rel="stylesheet" href="style.css?v=4">
+  <link rel="stylesheet" href="style.css?v=7">
 </head>
 <body>
   <header class="stage">
@@ -30,11 +30,14 @@
   </section>
 
   <div id="adminBox" class="hidden">
+    <div id="warnings" class="warnbar hidden"><div class="wrap" id="warnList"></div></div>
+
     <section class="section">
       <div class="wrap panel">
-        <h2>Musik steuern</h2>
+        <button id="qrBtn">QR-Code groß zeigen</button>
+        <button id="wishToggle" class="quiet">Wünsche schließen</button>
         <div class="btnrow">
-          <button id="skipBtn">Song überspringen</button>
+          <button id="skipBtn" class="quiet">Song überspringen</button>
           <button id="pauseBtn" class="quiet">Pause</button>
           <button id="resumeBtn" class="quiet">Weiter</button>
         </div>
@@ -42,9 +45,71 @@
     </section>
 
     <section class="section">
+      <div class="wrap panel">
+        <h2>Veranstaltung</h2>
+        <div id="eventInfo" class="hint" style="margin:0"></div>
+        <form id="eventForm" class="panel" style="padding:0">
+          <input id="eventName" type="text" placeholder="z. B. 60. Geburtstag Gisela" maxlength="60">
+          <button type="submit" class="quiet">Neue Veranstaltung starten</button>
+        </form>
+        <p class="hint" style="margin:0">Leert die Warteliste und setzt VIPs, gesperrte Handys und gesperrte Songs zurück. No-Go-Künstler bleiben.</p>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="wrap panel">
+        <h2>Song hinzufügen</h2>
+        <form id="addForm" class="searchfield" autocomplete="off" role="search">
+          <svg class="mag" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg>
+          <input id="addQ" type="search" placeholder="Song oder Künstler suchen" enterkeyhint="search" aria-label="Song suchen">
+        </form>
+        <ul id="addResults" class="results hidden"></ul>
+        <p class="hint" style="margin:0">Deine Songs kommen ganz nach oben, ohne Grenzen und ohne 30-Minuten-Sperre.</p>
+      </div>
+    </section>
+
+    <section class="section">
       <div class="wrap">
         <h2>Warteliste</h2>
         <div id="queue"></div>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="wrap panel">
+        <h2>Playlist in die Warteliste laden</h2>
+        <p class="hint" style="margin:0">Alle Songs kommen in die Warteliste und können gevotet werden. Gästewünsche mit Votes kommen trotzdem zuerst. Geht nur mit Playlists, die deinem Spotify-Konto gehören. Eine Kunden-Playlist vorher in Spotify kopieren: drei Punkte, Zu anderer Playlist hinzufügen, Neue Playlist.</p>
+        <input id="importLink" type="text" placeholder="Spotify-Link zur Playlist einfügen">
+        <button id="importBtn" class="quiet">Songs laden</button>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="wrap panel">
+        <h2>Regeln für Gäste</h2>
+        <label for="maxMinutes"><strong>Längste erlaubte Songlänge</strong></label>
+        <select id="maxMinutes">
+          <option value="5">5 Minuten</option>
+          <option value="6">6 Minuten</option>
+          <option value="7">7 Minuten</option>
+          <option value="8">8 Minuten</option>
+          <option value="10">10 Minuten</option>
+          <option value="0">Keine Grenze</option>
+        </select>
+        <label class="check"><input type="checkbox" id="hideExplicit"> Explizite Songs ausblenden</label>
+        <p class="hint" style="margin:0">Gäste sehen solche Songs gar nicht erst. Du selbst kannst sie über „Song hinzufügen“ trotzdem einreihen.</p>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="wrap panel">
+        <h2>VIP</h2>
+        <p class="hint" style="margin:0">VIP-Handys haben keine Grenzen und können so viele Songs wünschen, wie sie wollen. Zum Beispiel für das Geburtstagskind oder das Brautpaar. Den Link einfach per WhatsApp schicken oder am Handy öffnen.</p>
+        <div id="vipInfo" class="hint" style="margin:0"></div>
+        <div class="btnrow">
+          <button id="vipShareBtn">VIP-Link teilen</button>
+          <button id="vipResetBtn" class="quiet">Alle VIPs zurücksetzen</button>
+        </div>
       </div>
     </section>
 
@@ -101,9 +166,17 @@
     <div class="wrap"><p><a href="index.html">Zur Gäste-Seite</a><a href="impressum.html">Impressum</a><a href="datenschutz.html">Datenschutz</a></p></div>
   </footer>
 
+  <div id="qrOverlay" class="qr-overlay hidden">
+    <button id="qrClose" class="quiet">Schließen</button>
+    <h2 id="qrTitle">Musikwünsche</h2>
+    <div id="qrBox" class="qr"></div>
+    <div class="url">musik.darovt.de</div>
+  </div>
+
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script src="config.js?v=4"></script>
-  <script src="admin.js?v=4"></script>
+  <script src="qrcode.js?v=7"></script>
+  <script src="config.js?v=7"></script>
+  <script src="admin.js?v=7"></script>
 </body>
 </html>

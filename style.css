@@ -576,3 +576,144 @@ footer a { color: var(--muted); margin-right: 18px; }
 
 .adminrow .t { font-weight: 700; overflow-wrap: anywhere; }
 .adminrow .a { color: var(--muted); font-size: 0.9rem; }
+
+
+/* ---------- Veranstaltungsname ---------- */
+.event {
+  margin: 6px 0 0;
+  color: var(--spot);
+  font-weight: 700;
+}
+
+/* ---------- Hinweis "Ihr Song" (liegt fest unten, verschiebt nichts) ---------- */
+body { padding-bottom: 84px; }
+
+.mine {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: var(--spot);
+  color: var(--stage);
+  font-weight: 700;
+  padding: 14px 18px calc(14px + env(safe-area-inset-bottom));
+  box-shadow: 0 -6px 24px rgba(27, 36, 64, 0.18);
+  z-index: 9;
+}
+
+.mine .inner {
+  max-width: 620px;
+  margin: 0 auto;
+  display: flex;
+  gap: 12px;
+  align-items: center;
+}
+
+.mine img {
+  width: 40px;
+  height: 40px;
+  border-radius: 4px;
+  flex: none;
+}
+
+.mine .txt { min-width: 0; }
+.mine .txt div:last-child {
+  font-weight: 400;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+body.has-mine .toast { bottom: 96px; }
+
+/* ---------- QR-Code im Vollbild ---------- */
+.qr-overlay {
+  position: fixed;
+  inset: 0;
+  background: #fff;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  padding: 24px;
+  text-align: center;
+}
+
+.qr-overlay h2 {
+  font-family: "Bricolage", "Atkinson", sans-serif;
+  font-weight: 800;
+  font-size: clamp(1.6rem, 6vw, 3rem);
+  margin: 0;
+  color: var(--stage);
+}
+
+.qr-overlay .qr svg {
+  width: min(78vw, 62vh);
+  height: auto;
+  display: block;
+}
+
+.qr-overlay .url {
+  font-size: clamp(1.2rem, 4vw, 2rem);
+  font-weight: 700;
+  color: var(--stage);
+}
+
+.qr-overlay button {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+}
+
+/* Kennzeichnung in der Admin-Liste */
+.who {
+  display: inline-block;
+  margin-top: 3px;
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+
+/* ---------- Warnbalken im Admin ---------- */
+.warnbar {
+  background: var(--bad);
+  color: #fff;
+  font-weight: 700;
+  padding: 12px 0;
+}
+
+.warnbar p { margin: 4px 0; }
+
+select {
+  font: inherit;
+  font-size: 1.05rem;
+  height: 56px;
+  padding: 0 12px;
+  border: 2px solid var(--line);
+  border-radius: 10px;
+  background: #fff;
+  color: var(--ink);
+}
+
+.check {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-weight: 700;
+  min-height: 48px;
+}
+
+.check input {
+  width: 26px;
+  height: 26px;
+  accent-color: var(--stage);
+}
+
+button.closed-on {
+  background: var(--bad);
+  color: #fff;
+  border-color: var(--bad);
+}

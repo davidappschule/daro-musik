@@ -1,27 +1,32 @@
 // Admin-Seite: Musik steuern, Warteliste aufräumen, No-Gos, Party, Spotify
 const $ = (id) => document.getElementById(id);
 
-function getPw() {
-  try { return sessionStorage.getItem("daroAdminPw") || ""; } catch (e) { return ""; }
-}
-function setPw(pw) {
+// Anmeldung: Das Passwort wird nur einmal geschickt, danach gilt ein Zugang für 12 Stunden
+function getToken() {
   try {
-    if (pw) sessionStorage.setItem("daroAdminPw", pw);
-    else sessionStorage.removeItem("daroAdminPw");
+    const t = JSON.parse(localStorage.getItem("daroAdmin") || "null");
+    if (t && t.expiresAt > Date.now()) return t.token;
+  } catch (e) {}
+  return "";
+}
+function setToken(t) {
+  try {
+    if (t) localStorage.setItem("daroAdmin", JSON.stringify(t));
+    else localStorage.removeItem("daroAdmin");
   } catch (e) {}
 }
 
 async function api(path, body) {
   const res = await fetch(API_BASE + path, {
     method: body ? "POST" : "GET",
-    headers: { "Content-Type": "application/json", "X-Admin-Password": getPw() },
+    headers: { "Content-Type": "application/json", "X-Admin-Token": getToken() },
     body: body ? JSON.stringify(body) : undefined,
   });
   const data = await res.json().catch(() => ({}));
   if (res.status === 401) {
-    setPw("");
+    setToken(null);
     showLogin();
-    throw new Error("Falsches Passwort");
+    throw new Error(data.error || "Bitte neu anmelden");
   }
   if (!res.ok) throw new Error(data.error || "Fehler " + res.status);
   return data;
@@ -111,18 +116,42 @@ function renderQueue(st) {
     img.alt = "";
     const info = el("div", "info");
     info.append(el("div", "t", w.track.title), el("div", "a", w.track.artist + "  (Votes: " + w.score + ")"));
+    const isVip = (lastStatus.vipWishes || []).includes(w.wishId);
+    const who = (lastStatus.wishLabels || {})[w.wishId] || "";
+    const fromPhone = who.startsWith("Gast") || who.startsWith("VIP");
+    if (who) info.appendChild(el("span", isVip ? "tag" : "who", who));
     top.append(el("div", "pos", String(i + 1)), img, info);
     const btns = el("div", "btnrow");
-    btns.append(
-      action("Löschen", "quiet", "/api/admin/remove", { wishId: w.wishId }, "Gelöscht"),
-      action("Song sperren", "danger", "/api/admin/remove", { wishId: w.wishId, banTrack: true }, "Song gelöscht und für heute gesperrt"),
-      action("Handy sperren", "danger", "/api/admin/remove", { wishId: w.wishId, blockDevice: true }, "Handy gesperrt, alle seine Wünsche gelöscht",
-        "Alle Wünsche von diesem Handy löschen und das Handy für weitere Wünsche sperren?")
-    );
+    btns.appendChild(action("Löschen", "quiet", "/api/admin/remove", { wishId: w.wishId }, "Gelöscht"));
+    if (fromPhone && !isVip) btns.appendChild(vipButton(w));
+    btns.appendChild(action("Song sperren", "danger", "/api/admin/remove", { wishId: w.wishId, banTrack: true }, "Song gelöscht und für heute gesperrt"));
+    if (fromPhone) {
+      btns.appendChild(action("Handy sperren", "danger", "/api/admin/remove", { wishId: w.wishId, blockDevice: true }, "Handy gesperrt, alle seine Wünsche gelöscht",
+        "Alle Wünsche von diesem Handy löschen und das Handy für weitere Wünsche sperren?"));
+    }
     row.append(top, btns);
     box.appendChild(row);
   });
   if (!st.upNext && !st.queue.length) box.appendChild(el("p", "empty", "Keine Wünsche."));
+}
+
+// VIP-Knopf: fragt nach einem Namen, z. B. "Brautpaar"
+function vipButton(w) {
+  const b = el("button", "quiet", "VIP machen");
+  b.addEventListener("click", async () => {
+    const name = prompt("Name für dieses Handy (zum Beispiel Brautpaar). Darf leer bleiben.", "");
+    if (name === null) return;
+    b.disabled = true;
+    try {
+      await api("/api/admin/vip-device", { wishId: w.wishId, name });
+      toast("Dieses Handy ist jetzt VIP");
+      await refresh();
+    } catch (e) {
+      toast(e.message);
+      b.disabled = false;
+    }
+  });
+  return b;
 }
 
 function renderNoGo(s) {
@@ -151,8 +180,10 @@ function setStatus(id, ok, okText, badText) {
   e.className = ok ? "status-ok" : "status-bad";
 }
 
+let lastStatus = {};
 async function refresh() {
   const s = await api("/api/admin/status");
+  lastStatus = s;
   $("loginBox").classList.add("hidden");
   $("adminBox").classList.remove("hidden");
 
@@ -172,15 +203,37 @@ async function refresh() {
   renderNow(s.state);
   renderQueue(s.state);
   renderNoGo(s);
+  // Warnbalken
+  const wl = $("warnList");
+  wl.replaceChildren();
+  for (const w of s.warnings || []) wl.appendChild(el("p", null, w));
+  $("warnings").classList.toggle("hidden", !(s.warnings || []).length);
+  // Schalter
+  const wt = $("wishToggle");
+  wt.textContent = s.wishesClosed ? "Wünsche wieder öffnen" : "Wünsche schließen";
+  wt.classList.toggle("closed-on", s.wishesClosed);
+  wt.dataset.closed = s.wishesClosed ? "1" : "";
+  if (document.activeElement !== $("maxMinutes")) $("maxMinutes").value = String(s.maxMinutes);
+  $("hideExplicit").checked = !!s.hideExplicit;
+  $("eventInfo").textContent = s.eventName ? "Aktuell: " + s.eventName : "Noch keine Veranstaltung benannt.";
+  $("qrTitle").textContent = s.eventName || "Musikwünsche";
+  $("vipInfo").textContent = s.vipCount === 1 ? "1 Handy ist VIP." : s.vipCount + " Handys sind VIP.";
 }
 
 // ---------- Knöpfe ----------
 $("loginForm").addEventListener("submit", async (ev) => {
   ev.preventDefault();
-  setPw($("pw").value);
   try {
-    await refresh();
+    const res = await fetch(API_BASE + "/api/admin/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ password: $("pw").value }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || "Anmeldung fehlgeschlagen");
+    setToken({ token: data.token, expiresAt: data.expiresAt });
     $("pw").value = "";
+    await refresh();
   } catch (e) {
     toast(e.message);
   }
@@ -202,12 +255,182 @@ function simple(id, path, body, doneText) {
   });
 }
 
-simple("skipBtn", "/api/admin/skip", {}, "Übersprungen");
+simple("skipBtn", "/api/admin/skip", {}, (r) => (r.playing ? "Jetzt kommt: " + r.playing : "Übersprungen"));
 simple("pauseBtn", "/api/admin/pause", {}, "Pausiert");
 simple("resumeBtn", "/api/admin/pause", { resume: true }, "Läuft weiter");
 simple("startBtn", "/api/admin/start", {}, (r) => "Party läuft auf: " + r.device);
 simple("stopBtn", "/api/admin/stop", {}, "Automatik gestoppt. Spotify spielt einfach weiter.");
 simple("unblockBtn", "/api/admin/unblock", {}, "Alle Handys sind wieder freigegeben");
+
+// ---------- Schalter ----------
+$("wishToggle").addEventListener("click", async () => {
+  const closing = !$("wishToggle").dataset.closed;
+  try {
+    await api("/api/admin/options", { wishesClosed: closing });
+    toast(closing ? "Wünsche sind geschlossen" : "Wünsche sind wieder offen");
+    refresh();
+  } catch (e) {
+    toast(e.message);
+  }
+});
+$("maxMinutes").addEventListener("change", async () => {
+  try {
+    await api("/api/admin/options", { maxMinutes: Number($("maxMinutes").value) });
+    toast($("maxMinutes").value === "0" ? "Keine Längengrenze mehr" : "Höchstens " + $("maxMinutes").value + " Minuten");
+  } catch (e) {
+    toast(e.message);
+  }
+});
+$("hideExplicit").addEventListener("change", async () => {
+  try {
+    await api("/api/admin/options", { hideExplicit: $("hideExplicit").checked });
+    toast($("hideExplicit").checked ? "Explizite Songs sind ausgeblendet" : "Explizite Songs sind wieder sichtbar");
+  } catch (e) {
+    toast(e.message);
+  }
+});
+
+// ---------- QR-Code groß zeigen ----------
+function showQr() {
+  const url = location.origin + "/";
+  const qr = qrcode(0, "M");
+  qr.addData(url);
+  qr.make();
+  $("qrBox").innerHTML = qr.createSvgTag({ cellSize: 10, margin: 4, scalable: true });
+  $("qrOverlay").classList.remove("hidden");
+  // Bildschirm nicht ausgehen lassen, solange der QR-Code zu sehen ist
+  if (navigator.wakeLock) navigator.wakeLock.request("screen").then((l) => (window._wake = l)).catch(() => {});
+}
+$("qrBtn").addEventListener("click", showQr);
+$("qrClose").addEventListener("click", () => {
+  $("qrOverlay").classList.add("hidden");
+  if (window._wake) window._wake.release().catch(() => {});
+});
+
+// ---------- Neue Veranstaltung ----------
+$("eventForm").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  const name = $("eventName").value.trim();
+  if (!name) {
+    toast("Bitte einen Namen für die Veranstaltung eingeben.");
+    return;
+  }
+  if (!confirm("Neue Veranstaltung „" + name + "“ starten? Die Warteliste wird geleert und VIPs sowie Sperren werden zurückgesetzt.")) return;
+  try {
+    await api("/api/admin/event", { name });
+    $("eventName").value = "";
+    toast("Neue Veranstaltung gestartet");
+    refresh();
+  } catch (e) {
+    toast(e.message);
+  }
+});
+
+// ---------- Playlist in die Warteliste laden ----------
+$("importBtn").addEventListener("click", async () => {
+  const b = $("importBtn");
+  b.disabled = true;
+  b.textContent = "Lädt …";
+  try {
+    const r = await api("/api/admin/import", { link: $("importLink").value });
+    $("importLink").value = "";
+    toast(r.added + " Songs geladen" + (r.skipped ? ", " + r.skipped + " übersprungen (schon drauf oder No-Go)" : ""));
+    refresh();
+  } catch (e) {
+    toast(e.message);
+  } finally {
+    b.disabled = false;
+    b.textContent = "Songs laden";
+  }
+});
+
+// ---------- Selbst einen Song hinzufügen ----------
+let addTimer = null;
+let addSeq = 0;
+async function adminSearch(q) {
+  const seq = ++addSeq;
+  try {
+    const { results } = await api("/api/search?admin=1&q=" + encodeURIComponent(q));
+    if (seq !== addSeq) return;
+    const list = $("addResults");
+    list.replaceChildren();
+    list.classList.remove("hidden");
+    if (!results.length) list.appendChild(el("li", "empty", "Nichts gefunden."));
+    for (const t of results) {
+      const li = el("li", "result");
+      const img = el("img", "cover");
+      if (t.image) img.src = t.image;
+      img.alt = "";
+      const info = el("div", "info");
+      info.append(el("div", "t", t.title), el("div", "a", t.artist));
+      const b = el("button", "add");
+      b.setAttribute("aria-label", "Hinzufügen: " + t.title);
+      b.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>';
+      b.addEventListener("click", async () => {
+        b.disabled = true;
+        try {
+          const r = await api("/api/admin/add", { trackId: t.id });
+          b.classList.add("done");
+          b.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
+          toast(r.message);
+          refresh();
+        } catch (e) {
+          b.disabled = false;
+          toast(e.message);
+        }
+      });
+      li.append(img, info, b);
+      list.appendChild(li);
+    }
+  } catch (e) {
+    if (seq === addSeq) toast(e.message);
+  }
+}
+$("addQ").addEventListener("input", () => {
+  clearTimeout(addTimer);
+  const q = $("addQ").value.trim();
+  if (q.length < 2) {
+    $("addResults").replaceChildren();
+    $("addResults").classList.add("hidden");
+    return;
+  }
+  addTimer = setTimeout(() => adminSearch(q), 300);
+});
+$("addForm").addEventListener("submit", (ev) => {
+  ev.preventDefault();
+  const q = $("addQ").value.trim();
+  if (q.length >= 2) {
+    $("addQ").blur();
+    adminSearch(q);
+  }
+});
+
+// VIP-Link teilen (WhatsApp usw.) oder kopieren
+$("vipShareBtn").addEventListener("click", async () => {
+  try {
+    const r = await api("/api/admin/vip-code", {});
+    const link = location.origin + "/?vip=" + r.code;
+    if (navigator.share) {
+      await navigator.share({ title: "VIP für die Musikwünsche", text: "Mit diesem Link können Sie unbegrenzt Songs wünschen:", url: link });
+    } else {
+      await navigator.clipboard.writeText(link);
+      toast("VIP-Link kopiert");
+    }
+  } catch (e) {
+    if (e.name !== "AbortError") toast(e.message);
+  }
+});
+
+$("vipResetBtn").addEventListener("click", async () => {
+  if (!confirm("Alle VIP-Handys verlieren ihre Rechte, und der alte VIP-Link gilt nicht mehr. Fortfahren?")) return;
+  try {
+    await api("/api/admin/vip-reset", {});
+    toast("VIPs zurückgesetzt. Es gibt einen neuen VIP-Link.");
+    refresh();
+  } catch (e) {
+    toast(e.message);
+  }
+});
 
 $("nogoForm").addEventListener("submit", async (ev) => {
   ev.preventDefault();
@@ -243,8 +466,9 @@ $("connectBtn").addEventListener("click", async () => {
   }
 });
 
-$("logoutBtn").addEventListener("click", () => {
-  setPw("");
+$("logoutBtn").addEventListener("click", async () => {
+  try { await api("/api/admin/logout", {}); } catch (e) {}
+  setToken(null);
   showLogin();
 });
 
@@ -254,7 +478,7 @@ if (params.get("spotify") === "ok") toast("Spotify ist verbunden");
 if (params.get("spotify") === "fehler") toast("Spotify-Verbindung hat nicht geklappt. Bitte nochmal versuchen.");
 if (params.has("spotify")) history.replaceState(null, "", location.pathname);
 
-if (getPw()) refresh().catch((e) => toast(e.message));
+if (getToken()) refresh().catch((e) => toast(e.message));
 setInterval(() => {
-  if (getPw() && document.visibilityState === "visible") refresh().catch(() => {});
+  if (getToken() && document.visibilityState === "visible") refresh().catch(() => {});
 }, 10000);
