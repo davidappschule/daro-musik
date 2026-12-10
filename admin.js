@@ -307,6 +307,8 @@ async function refresh() {
   renderNow(s.state);
   renderQueue(s.state);
   $("headEvent").textContent = s.eventName || "DaRo VT Musikwünsche";
+  setStatus("credsStatus", s.appCreds !== "fehlt", "Eingetragen (" + s.appClientId + ")" + (s.appCreds === "cloudflare" ? ", kommt noch von Cloudflare. Einmal hier eintragen, dann ist es sicher." : "."), "Fehlt. Ohne diese Daten geht die Suche nicht.");
+  setStatus("mailStatus", s.mailSetup, "Eingerichtet. Der Link geht an " + s.mailTo + ".", "Noch nicht eingerichtet.");
   renderNoGo(s);
   // Warnbalken
   const wl = $("warnList");
@@ -611,6 +613,11 @@ $("forgotBtn").addEventListener("click", async () => {
     const res = await fetch(API_BASE + "/api/admin/reset-start", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data.error || "Das hat nicht geklappt.");
+    if (data.mailed) {
+      toast("Link ist per E-Mail unterwegs an " + data.to + ". Er gilt 30 Minuten.");
+      setTimeout(() => (b.disabled = false), 60000);
+      return;
+    }
     location.href = data.url;
   } catch (e) {
     toast(e.message);
@@ -637,6 +644,41 @@ async function resetLogin(code) {
     toast(e.message);
   }
 }
+
+$("credsForm").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  const b = ev.submitter || $("credsForm").querySelector("button");
+  b.disabled = true;
+  try {
+    await api("/api/admin/app-creds", { clientId: $("clientId").value, clientSecret: $("clientSecret").value });
+    $("clientId").value = "";
+    $("clientSecret").value = "";
+    toast("Spotify-App-Daten geprüft und gespeichert");
+    refresh().catch(() => {});
+  } catch (e) {
+    toast(e.message);
+  } finally {
+    b.disabled = false;
+  }
+});
+
+$("mailForm").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  const b = ev.submitter || $("mailForm").querySelector("button");
+  b.disabled = true;
+  b.textContent = "Schickt Test-Mail …";
+  try {
+    const r = await api("/api/admin/mail", { user: $("mailUser").value, pass: $("mailPass").value });
+    $("mailPass").value = "";
+    toast("Gespeichert. Test-Mail an " + r.to + " ist raus.");
+    refresh().catch(() => {});
+  } catch (e) {
+    toast(e.message);
+  } finally {
+    b.disabled = false;
+    b.textContent = "Speichern und Test-Mail schicken";
+  }
+});
 
 $("pwForm").addEventListener("submit", async (ev) => {
   ev.preventDefault();

@@ -7,7 +7,7 @@
   <meta name="theme-color" content="#1b2440">
   <title>Musikwünsche Admin</title>
   <link rel="preload" href="atkinson-400.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="style.css?v=10">
+  <link rel="stylesheet" href="style.css?v=11">
 </head>
 <body>
   <header class="stage">
@@ -33,8 +33,7 @@
         <button type="submit">Anmelden</button>
       </form>
       <div class="panel forgot">
-        <button id="forgotBtn" type="button" class="quiet">Passwort vergessen? Mit Spotify anmelden</button>
-        <p class="hint" style="margin:0">Klappt nur mit dem Spotify-Konto, das mit der App verbunden ist. Danach legst du ein neues Passwort fest.</p>
+        <button id="forgotBtn" type="button" class="quiet">Passwort vergessen?</button>
       </div>
     </div>
   </section>
@@ -180,6 +179,36 @@
         </div>
       </section>
 
+      <section class="section">
+        <div class="wrap panel">
+          <h2>Spotify-App</h2>
+          <div id="credsStatus"></div>
+          <p class="hint" style="margin:0">Die Daten deiner App auf developer.spotify.com: Dashboard, deine App, Settings. Beim Secret auf „View client secret“ tippen. Sie werden in der App gespeichert und gehen bei Updates nicht verloren.</p>
+          <form id="credsForm" class="panel" style="padding:0" autocomplete="off">
+            <label for="clientId"><strong>Client ID</strong></label>
+            <input id="clientId" type="text" autocapitalize="off" spellcheck="false">
+            <label for="clientSecret"><strong>Client Secret</strong></label>
+            <input id="clientSecret" type="password" autocomplete="off">
+            <button type="submit" class="quiet">Prüfen und speichern</button>
+          </form>
+        </div>
+      </section>
+
+      <section class="section">
+        <div class="wrap panel">
+          <h2>E-Mail für „Passwort vergessen“</h2>
+          <div id="mailStatus"></div>
+          <p class="hint" style="margin:0">Die Mail wird über dein Gmail verschickt. Dafür brauchst du ein App-Passwort von Google: myaccount.google.com/apppasswords, Name „Musikwünsche“, Erstellen. Das sind 16 Buchstaben.</p>
+          <form id="mailForm" class="panel" style="padding:0" autocomplete="off">
+            <label for="mailUser"><strong>Deine Gmail-Adresse</strong></label>
+            <input id="mailUser" type="text" inputmode="email" autocapitalize="off" spellcheck="false" placeholder="name@gmail.com">
+            <label for="mailPass"><strong>App-Passwort von Google</strong></label>
+            <input id="mailPass" type="password" autocomplete="off" placeholder="16 Buchstaben">
+            <button type="submit" class="quiet">Speichern und Test-Mail schicken</button>
+          </form>
+        </div>
+      </section>
+
       <section class="section" id="pwSection">
         <div class="wrap panel">
           <h2>Admin-Passwort ändern</h2>
@@ -221,8 +250,8 @@
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script src="qrcode.js?v=10"></script>
-  <script src="config.js?v=10"></script>
-  <script src="admin.js?v=10"></script>
+  <script src="qrcode.js?v=11"></script>
+  <script src="config.js?v=11"></script>
+  <script src="admin.js?v=11"></script>
 </body>
 </html>

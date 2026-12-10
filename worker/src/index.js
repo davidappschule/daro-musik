@@ -4,9 +4,10 @@
 // Ist die Liste leer, läuft die Ersatz-Playlist weiter.
 
 import { DurableObject } from "cloudflare:workers";
+import { connect } from "cloudflare:sockets";
 
 // ---------- Einstellungen ----------
-const VERSION = "8.2";                 // damit man von außen prüfen kann, ob das Update hochgeladen ist
+const VERSION = "9";                 // damit man von außen prüfen kann, ob das Update hochgeladen ist
 const MAX_OPEN_WISHES = 10;          // offene Wünsche pro Handy
 const WISH_BATCH = 5;                // so viele Wünsche gehen direkt hintereinander
 const WISH_PAUSE_MS = 2 * 60 * 1000; // danach diese Pause
@@ -172,7 +173,7 @@ export class Party extends DurableObject {
       if (p === "/api/vip" && request.method === "POST") return json(await this.vipJoin(request));
       if (p === "/callback") return this.callback(url);
       if (p === "/api/admin/login" && request.method === "POST") return json(await this.adminLogin(request));
-      if (p === "/api/admin/reset-start" && request.method === "POST") return json(await this.spotifyLoginUrl(url, "reset"));
+      if (p === "/api/admin/reset-start" && request.method === "POST") return json(await this.resetStart(url));
 
       if (p.startsWith("/api/admin/")) {
         await this.checkAdmin(request);
@@ -197,6 +198,9 @@ export class Party extends DurableObject {
         if (p === "/api/admin/options") return json(await this.saveOptions(body));
         if (p === "/api/admin/pin") return json(await this.pinWish(body));
         if (p === "/api/admin/password") return json(await this.setPassword(request, body));
+        if (p === "/api/admin/app-creds") return json(await this.saveCreds(body));
+        if (p === "/api/admin/mail") return json(await this.saveMail(body));
+        if (p === "/api/admin/mail-test") return json(await this.mailTest());
       }
       if (p === "/") return new Response("DaRo VT Musikwünsche Backend läuft.", { headers: { "Content-Type": "text/plain; charset=utf-8" } });
       return json({ error: "Nicht gefunden" }, 404);
@@ -223,7 +227,7 @@ export class Party extends DurableObject {
     if (body.resetCode) {
       const rc = await this.load("resetCode", null);
       await this.save("resetCode", null);
-      if (!rc || rc.code !== String(body.resetCode) || Date.now() - rc.at > 3 * 60 * 1000) {
+      if (!rc || rc.code !== String(body.resetCode) || Date.now() > (rc.exp || rc.at + 3 * 60 * 1000)) {
         throw new UserError("Der Link ist abgelaufen. Bitte nochmal auf „Passwort vergessen“ tippen.", 401);
       }
       delete fails[ip];
@@ -284,6 +288,156 @@ export class Party extends DurableObject {
     return { ok: true };
   }
 
+  // ---------- Zugangsdaten im Speicher der App (überleben jedes Update) ----------
+  async creds() {
+    if (!this._creds) {
+      const saved = await this.load("appCreds", null);
+      if (saved && saved.id && saved.secret) this._creds = { id: saved.id, secret: saved.secret, source: "app" };
+      else this._creds = { id: this.env.SPOTIFY_CLIENT_ID || "", secret: this.env.SPOTIFY_CLIENT_SECRET || "", source: "cloudflare" };
+    }
+    return this._creds;
+  }
+
+  async saveCreds(body) {
+    const id = String(body.clientId || "").trim();
+    const secret = String(body.clientSecret || "").trim();
+    if (!/^[0-9a-f]{32}$/i.test(id)) throw new UserError("Die Client ID sieht nicht richtig aus. Sie hat 32 Zeichen.");
+    if (!/^[0-9a-f]{32}$/i.test(secret)) throw new UserError("Das Client Secret sieht nicht richtig aus. Es hat 32 Zeichen.");
+    // Erst bei Spotify prüfen, dann speichern
+    const res = await fetch(`${this.env.SPOTIFY_ACCOUNTS}/api/token`, {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded", Authorization: "Basic " + btoa(`${id}:${secret}`) },
+      body: new URLSearchParams({ grant_type: "client_credentials" }),
+    });
+    if (!res.ok) throw new UserError("Spotify kennt diese Daten nicht. Bitte nochmal genau abschreiben.");
+    await this.save("appCreds", { id, secret, at: Date.now() });
+    this._creds = null;
+    this.app = null;
+    this.searchCache.clear();
+    return { ok: true };
+  }
+
+  // ---------- E-Mail über Gmail (für "Passwort vergessen") ----------
+  async saveMail(body) {
+    const user = String(body.user || "").trim().toLowerCase();
+    const pass = String(body.pass || "").replace(/\s+/g, "");
+    const to = String(body.to || user).trim().toLowerCase();
+    if (!/^[^@\s]+@(gmail|googlemail)\.com$/.test(user)) throw new UserError("Bitte eine Gmail-Adresse eintragen.");
+    if (!/^[a-z]{16}$/i.test(pass)) throw new UserError("Das App-Passwort von Google hat 16 Buchstaben.");
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(to)) throw new UserError("Die Empfänger-Adresse sieht nicht richtig aus.");
+    const mail = { user, pass, to };
+    await this.sendMail(mail, "Test: Musikwünsche E-Mail klappt", "Hallo,\n\ndiese Test-Mail zeigt: Der Link für \"Passwort vergessen\" kann an diese Adresse geschickt werden.\n\nDaRo VT Musikwünsche");
+    await this.save("mail", mail);
+    return { ok: true, to };
+  }
+
+  async mailTest() {
+    const mail = await this.load("mail", null);
+    if (!mail) throw new UserError("E-Mail ist noch nicht eingerichtet.");
+    await this.sendMail(mail, "Test: Musikwünsche E-Mail klappt", "Die E-Mail für \"Passwort vergessen\" funktioniert.\n\nDaRo VT Musikwünsche");
+    return { ok: true, to: mail.to };
+  }
+
+  // Passwort vergessen: Link per E-Mail, sonst Anmeldung mit Spotify
+  async resetStart(url) {
+    const mail = await this.load("mail", null);
+    if (mail && mail.user && mail.pass) {
+      const last = await this.load("resetMailAt", 0);
+      if (Date.now() - last < 60 * 1000) throw new UserError("Die E-Mail ist schon unterwegs. Bitte eine Minute warten.", 429);
+      await this.save("resetMailAt", Date.now());
+      const code = crypto.randomUUID() + crypto.randomUUID();
+      await this.save("resetCode", { code, at: Date.now(), exp: Date.now() + 30 * 60 * 1000 });
+      const link = (this.env.SITE_URL || "") + "/admin.html?reset=" + code;
+      await this.sendMail(
+        mail,
+        "Passwort zurücksetzen: Musikwünsche Admin",
+        "Hallo,\n\nmit diesem Link kommst du in den Admin und kannst ein neues Passwort festlegen:\n\n" + link +
+          "\n\nDer Link gilt 30 Minuten und nur einmal.\nWenn du das nicht warst, einfach ignorieren.\n\nDaRo VT Musikwünsche"
+      );
+      const [name, domain] = mail.to.split("@");
+      return { mailed: true, to: name.slice(0, 2) + "…@" + domain };
+    }
+    return this.spotifyLoginUrl(url, "reset");
+  }
+
+  // Schickt eine Mail über den Gmail-Server (SMTP mit App-Passwort)
+  async sendMail(mail, subject, text) {
+    const host = this.env.SMTP_HOST || "smtp.gmail.com";
+    const port = Number(this.env.SMTP_PORT || 465);
+    const tls = this.env.SMTP_TLS !== "off";
+    let socket;
+    try {
+      socket = connect({ hostname: host, port }, { secureTransport: tls ? "on" : "off" });
+    } catch (e) {
+      throw new UserError("Der Mail-Server ist nicht erreichbar.", 502);
+    }
+    const writer = socket.writable.getWriter();
+    const reader = socket.readable.getReader();
+    const enc = new TextEncoder();
+    const dec = new TextDecoder();
+    let buf = "";
+    const readReply = async () => {
+      // Antwort lesen, bis eine Zeile "123 ..." (ohne Bindestrich) kommt
+      for (;;) {
+        const lines = buf.split("\r\n");
+        for (let i = 0; i < lines.length - 1; i++) {
+          if (/^\d{3} /.test(lines[i])) {
+            const reply = lines.slice(0, i + 1).join("\n");
+            buf = lines.slice(i + 1).join("\r\n");
+            return { code: Number(lines[i].slice(0, 3)), text: reply };
+          }
+        }
+        const { value, done } = await reader.read();
+        if (done) throw new Error("Verbindung zum Mail-Server abgebrochen");
+        buf += dec.decode(value, { stream: true });
+      }
+    };
+    const deadline = Date.now() + 15000;
+    const cmd = async (line, expect) => {
+      if (line !== null) await writer.write(enc.encode(line + "\r\n"));
+      // Hängt der Mail-Server, nicht ewig warten
+      const left = deadline - Date.now();
+      let timer;
+      const r = await Promise.race([
+        readReply(),
+        new Promise((_, rej) => (timer = setTimeout(() => rej(new Error("Der Mail-Server antwortet nicht")), Math.max(left, 1)))),
+      ]).finally(() => clearTimeout(timer));
+      if (!expect.includes(r.code)) throw Object.assign(new Error(r.text), { smtpCode: r.code });
+      return r;
+    };
+    const b64 = (str) => btoa(String.fromCharCode(...enc.encode(str)));
+    try {
+      await cmd(null, [220]);
+      await cmd("EHLO musik.darovt.de", [250]);
+      await cmd("AUTH PLAIN " + b64("\0" + mail.user + "\0" + mail.pass), [235]);
+      await cmd("MAIL FROM:<" + mail.user + ">", [250]);
+      await cmd("RCPT TO:<" + mail.to + ">", [250, 251]);
+      await cmd("DATA", [354]);
+      const body = b64(text).replace(/.{1,76}/g, "$&\r\n");
+      const msg = [
+        "From: =?UTF-8?B?" + b64("DaRo VT Musikwünsche") + "?= <" + mail.user + ">",
+        "To: <" + mail.to + ">",
+        "Subject: =?UTF-8?B?" + b64(subject) + "?=",
+        "Date: " + new Date().toUTCString().replace("GMT", "+0000"),
+        "Message-ID: <" + crypto.randomUUID() + "@musik.darovt.de>",
+        "MIME-Version: 1.0",
+        "Content-Type: text/plain; charset=UTF-8",
+        "Content-Transfer-Encoding: base64",
+        "",
+        body,
+        ".",
+      ].join("\r\n");
+      await cmd(msg, [250]);
+      await writer.write(enc.encode("QUIT\r\n")).catch(() => {});
+    } catch (e) {
+      if (e.smtpCode === 535 || e.smtpCode === 534) throw new UserError("Gmail hat die Anmeldung abgelehnt. Adresse und App-Passwort prüfen.", 502);
+      if (e instanceof UserError) throw e;
+      throw new UserError("Die E-Mail konnte nicht verschickt werden: " + String(e.message).slice(0, 120), 502);
+    } finally {
+      socket.close().catch(() => {});
+    }
+  }
+
   async adminLogout(request) {
     const tokens = await this.load("adminTokens", {});
     delete tokens[request.headers.get("X-Admin-Token") || ""];
@@ -312,7 +466,13 @@ export class Party extends DurableObject {
     const blocked = await this.load("blocked", {});
     await this.isVip("-"); // alte VIP-Einträge aufräumen
     const vips = await this.load("vips", {});
+    const c = await this.creds();
+    const mail = await this.load("mail", null);
     return {
+      appCreds: c.id && c.secret ? c.source : "fehlt",
+      appClientId: c.id ? c.id.slice(0, 6) + "…" : "",
+      mailSetup: !!(mail && mail.user && mail.pass),
+      mailTo: mail ? mail.to || mail.user : "",
       spotifyConnected: !!(sp && sp.refreshToken),
       fallbackUri: settings.fallbackUri || "",
       fallbackName: settings.fallbackName || "",
@@ -341,7 +501,8 @@ export class Party extends DurableObject {
   // Warnungen für den roten Balken im Admin
   async warnings(settings, sp) {
     const out = [];
-    if (!this.env.SPOTIFY_CLIENT_ID || !this.env.SPOTIFY_CLIENT_SECRET) out.push("Bei Cloudflare fehlen die Spotify-Zugangsdaten. Ohne sie geht die Suche nicht.");
+    const c = await this.creds();
+    if (!c.id || !c.secret) out.push("Die Spotify-App-Daten fehlen. Ohne sie geht die Suche nicht. Im Reiter Einrichten bei Spotify-App eintragen.");
     if (!sp || !sp.refreshToken) out.push("Spotify ist nicht verbunden. Im Reiter Einrichten bei Spotify-Verbindung neu verbinden.");
     if (settings.running) {
       const err = await this.recentError(3 * 60 * 1000);
@@ -539,7 +700,7 @@ export class Party extends DurableObject {
 
   // ---------- Spotify-Login (nur für dich als Host) ----------
   async spotifyLoginUrl(url, mode) {
-    if (!this.env.SPOTIFY_CLIENT_ID) throw new UserError("Bei Cloudflare fehlen die Spotify-Zugangsdaten (SPOTIFY_CLIENT_ID). Bitte dort wieder eintragen.", 503);
+    if (!(await this.creds()).id) throw new UserError("Die Spotify-App-Daten fehlen. Im Admin unter Einrichten, Spotify-App eintragen.", 503);
     if (mode === "reset" && !(await this.ownerId())) {
       throw new UserError("Geht gerade nicht, weil Spotify nicht verbunden ist. Bitte das Passwort bei Cloudflare neu setzen.");
     }
@@ -547,7 +708,7 @@ export class Party extends DurableObject {
     await this.save("oauthState", { state, at: Date.now(), mode: mode || "connect" });
     const q = new URLSearchParams({
       response_type: "code",
-      client_id: this.env.SPOTIFY_CLIENT_ID,
+      client_id: (await this.creds()).id,
       scope: mode === "reset" ? "user-read-private" : SCOPES,
       redirect_uri: url.origin + "/callback",
       state,
@@ -569,7 +730,7 @@ export class Party extends DurableObject {
       method: "POST",
       headers: {
         "Content-Type": "application/x-www-form-urlencoded",
-        Authorization: "Basic " + btoa(`${this.env.SPOTIFY_CLIENT_ID}:${this.env.SPOTIFY_CLIENT_SECRET}`),
+        Authorization: "Basic " + btoa(`${(await this.creds()).id}:${(await this.creds()).secret}`),
       },
       body: new URLSearchParams({ grant_type: "authorization_code", code, redirect_uri: url.origin + "/callback" }),
     });
@@ -624,7 +785,7 @@ export class Party extends DurableObject {
       method: "POST",
       headers: {
         "Content-Type": "application/x-www-form-urlencoded",
-        Authorization: "Basic " + btoa(`${this.env.SPOTIFY_CLIENT_ID}:${this.env.SPOTIFY_CLIENT_SECRET}`),
+        Authorization: "Basic " + btoa(`${(await this.creds()).id}:${(await this.creds()).secret}`),
       },
       body: new URLSearchParams({ grant_type: "refresh_token", refresh_token: sp.refreshToken }),
     });
@@ -781,7 +942,7 @@ export class Party extends DurableObject {
       method: "POST",
       headers: {
         "Content-Type": "application/x-www-form-urlencoded",
-        Authorization: "Basic " + btoa(`${this.env.SPOTIFY_CLIENT_ID}:${this.env.SPOTIFY_CLIENT_SECRET}`),
+        Authorization: "Basic " + btoa(`${(await this.creds()).id}:${(await this.creds()).secret}`),
       },
       body: new URLSearchParams({ grant_type: "client_credentials" }),
     });
