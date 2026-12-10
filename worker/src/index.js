@@ -6,7 +6,7 @@
 import { DurableObject } from "cloudflare:workers";
 
 // ---------- Einstellungen ----------
-const VERSION = "8.1";                 // damit man von außen prüfen kann, ob das Update hochgeladen ist
+const VERSION = "8.2";                 // damit man von außen prüfen kann, ob das Update hochgeladen ist
 const MAX_OPEN_WISHES = 10;          // offene Wünsche pro Handy
 const WISH_BATCH = 5;                // so viele Wünsche gehen direkt hintereinander
 const WISH_PAUSE_MS = 2 * 60 * 1000; // danach diese Pause
@@ -341,7 +341,8 @@ export class Party extends DurableObject {
   // Warnungen für den roten Balken im Admin
   async warnings(settings, sp) {
     const out = [];
-    if (!sp || !sp.refreshToken) out.push("Spotify ist nicht verbunden. Unten bei Spotify-Verbindung neu verbinden.");
+    if (!this.env.SPOTIFY_CLIENT_ID || !this.env.SPOTIFY_CLIENT_SECRET) out.push("Bei Cloudflare fehlen die Spotify-Zugangsdaten. Ohne sie geht die Suche nicht.");
+    if (!sp || !sp.refreshToken) out.push("Spotify ist nicht verbunden. Im Reiter Einrichten bei Spotify-Verbindung neu verbinden.");
     if (settings.running) {
       const err = await this.recentError(3 * 60 * 1000);
       if (err) out.push("Problem mit Spotify: " + err.message);
@@ -538,7 +539,7 @@ export class Party extends DurableObject {
 
   // ---------- Spotify-Login (nur für dich als Host) ----------
   async spotifyLoginUrl(url, mode) {
-    if (!this.env.SPOTIFY_CLIENT_ID) throw new UserError("SPOTIFY_CLIENT_ID fehlt im Backend.");
+    if (!this.env.SPOTIFY_CLIENT_ID) throw new UserError("Bei Cloudflare fehlen die Spotify-Zugangsdaten (SPOTIFY_CLIENT_ID). Bitte dort wieder eintragen.", 503);
     if (mode === "reset" && !(await this.ownerId())) {
       throw new UserError("Geht gerade nicht, weil Spotify nicht verbunden ist. Bitte das Passwort bei Cloudflare neu setzen.");
     }

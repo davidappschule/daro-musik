@@ -3,6 +3,8 @@
 # immer den Backend-Code aus dem Ordner "worker" nimmt (und nicht die Webseite).
 name = "daro-musik"
 main = "worker/src/index.js"
+# Variablen, die im Cloudflare-Dashboard eingetragen sind, beim Hochladen behalten
+keep_vars = true
 compatibility_date = "2025-09-01"
 
 [vars]
