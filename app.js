@@ -62,9 +62,21 @@ function cover(track, cls) {
     img.src = track.image;
     img.alt = "";
     img.loading = "lazy";
+    img.decoding = "async";
     return img;
   }
   return el("div", cls);
+}
+
+// Cover ist gleichzeitig der Link zum Song bei Spotify (so verlangt es Spotify)
+function coverLink(track, cls) {
+  const a = el("a", "coverlink");
+  a.href = "https://open.spotify.com/track/" + encodeURIComponent(track.id);
+  a.target = "_blank";
+  a.rel = "noopener";
+  a.setAttribute("aria-label", track.title + " auf Spotify öffnen");
+  a.appendChild(cover(track, cls));
+  return a;
 }
 
 const SVG_NS = "http://www.w3.org/2000/svg";
@@ -94,10 +106,12 @@ function info(track, tagText, tagSoft) {
   const box = el("div", "info");
   box.append(el("div", "t", track.title), el("div", "a", track.artist));
   if (tagText) box.appendChild(el("span", "tag" + (tagSoft ? " soft" : ""), tagText));
-  const sp = spotifyLink(track);
-  sp.style.display = "block";
-  box.appendChild(sp);
   return box;
+}
+
+function mmss(ms) {
+  const s = Math.max(0, Math.round(ms / 1000));
+  return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
 }
 
 // ---------- Läuft gerade ----------
@@ -110,8 +124,8 @@ function renderNow() {
   }
   const t = state.now.track;
   const wrap = el("div", "nowplaying");
-  wrap.appendChild(cover(t, "cover"));
-  const txt = el("div");
+  wrap.appendChild(coverLink(t, "cover"));
+  const txt = el("div", "nowtext");
   txt.append(
     el("div", "label", state.now.isPlaying ? "Läuft gerade" : "Pausiert"),
     el("div", "title", t.title),
@@ -120,47 +134,84 @@ function renderNow() {
   );
   wrap.appendChild(txt);
   box.appendChild(wrap);
+  box.appendChild(progressBar());
+  tickProgress();
 }
 
+// Fortschrittsbalken: läuft im Handy selbst weiter, ohne den Server zu fragen
+let nowClock = null; // { progressMs, receivedAt, durationMs, playing }
+function progressBar() {
+  const bar = el("div", "progress");
+  const track = el("div", "bar");
+  track.appendChild(el("div", "fill"));
+  bar.append(el("span", "t0", ""), track, el("span", "t1", ""));
+  return bar;
+}
+function tickProgress() {
+  const bar = document.querySelector("#now .progress");
+  if (!bar || !nowClock) return;
+  let p = nowClock.progressMs + (nowClock.playing ? Date.now() - nowClock.receivedAt : 0);
+  p = Math.min(p, nowClock.durationMs);
+  bar.querySelector(".fill").style.width = (nowClock.durationMs ? (100 * p) / nowClock.durationMs : 0) + "%";
+  bar.querySelector(".t0").textContent = mmss(p);
+  bar.querySelector(".t1").textContent = "-" + mmss(nowClock.durationMs - p);
+}
+setInterval(tickProgress, 1000);
+
 // ---------- Lief gerade ----------
+let historyKey = "";
 function renderHistory() {
   const list = $("history");
   const items = (state && state.history) || [];
+  const key = items.map((t) => t.id).join();
+  if (key === historyKey) return;
+  historyKey = key;
   $("historyBox").classList.toggle("hidden", !items.length);
   list.replaceChildren();
   for (const t of items) {
     const li = el("li", "row nopos");
-    li.append(cover(t, "cover"), info(t));
+    li.append(coverLink(t, "cover"), info(t));
     li.appendChild(el("div"));
     list.appendChild(li);
   }
 }
 
 // ---------- Warteliste ----------
-function renderQueue() {
+// Nur neu zeichnen, wenn sich wirklich etwas geändert hat. So gehen keine Fingertipps verloren.
+let queueKey = "";
+function renderQueue(force) {
   const list = $("queue");
-  list.replaceChildren();
   if (!state) return;
+  const key = JSON.stringify([state.upNext && state.upNext.wishId, state.queue.map((w) => [w.wishId, w.score, myVotes[w.wishId] || 0]), state.queueTotal, myWishes.length]);
+  if (!force && key === queueKey) return;
+  queueKey = key;
+  list.replaceChildren();
   const mine = new Set(myWishes);
+  const total = state.queueTotal || state.queue.length;
+  $("queueCount").textContent = total ? (total === 1 ? "1 Wunsch" : total + " Wünsche") : "";
 
   if (state.upNext) {
-    const li = el("li", "row nopos");
-    li.append(cover(state.upNext.track, "cover"), info(state.upNext.track, "Kommt gleich"));
+    const li = el("li", "row nopos soon");
+    li.append(coverLink(state.upNext.track, "cover"), info(state.upNext.track, "Kommt gleich"));
     li.appendChild(el("div"));
     list.appendChild(li);
   }
 
   state.queue.forEach((w, i) => {
-    const li = el("li", "row");
+    const li = el("li", "row" + (mine.has(w.wishId) ? " own" : ""));
     li.appendChild(el("div", "pos", String(i + 1)));
-    li.appendChild(cover(w.track, "cover"));
+    li.appendChild(coverLink(w.track, "cover"));
     li.appendChild(info(w.track, mine.has(w.wishId) ? "Ihr Wunsch" : null, true));
     li.appendChild(voteBox(w));
     list.appendChild(li);
   });
 
+  if (total > state.queue.length) {
+    list.appendChild(el("li", "more", "und " + (total - state.queue.length) + " weitere"));
+  }
+
   if (!state.upNext && !state.queue.length) {
-    list.appendChild(el("li", "empty", "Noch keine Wünsche."));
+    list.appendChild(el("li", "empty", "Noch keine Wünsche. Suchen Sie oben einen Song aus."));
   }
 }
 
@@ -177,7 +228,9 @@ function voteBox(w) {
   down.setAttribute("aria-pressed", mineVote === -1 ? "true" : "false");
   up.addEventListener("click", () => sendVote(w, mineVote === 1 ? 0 : 1));
   down.addEventListener("click", () => sendVote(w, mineVote === -1 ? 0 : -1));
-  box.append(up, el("div", "n", String(w.score)), down);
+  const n = el("div", "n" + (w.score > 0 ? " plus" : w.score < 0 ? " minus" : ""), String(w.score));
+  n.setAttribute("aria-label", w.score + " Stimmen");
+  box.append(up, n, down);
   return box;
 }
 
@@ -187,7 +240,7 @@ async function sendVote(w, value) {
   if (value === 0) delete myVotes[w.wishId];
   else myVotes[w.wishId] = value;
   w.score += value - before;
-  renderQueue();
+  renderQueue(true);
   try {
     const r = await api("/api/vote", { method: "POST", body: JSON.stringify({ wishId: w.wishId, value }) });
     writeStore("daroVotes", myVotes);
@@ -237,18 +290,44 @@ function renderResults(emptyText) {
     list.appendChild(el("li", "empty", emptyText));
     return;
   }
-  const onList = new Set((state ? state.queue : []).map((w) => w.track.id));
-  if (state && state.upNext) onList.add(state.upNext.track.id);
   for (const t of lastResults) {
-    const li = el("li", "result");
+    const st = resultStatus(t);
+    const li = el("li", "result" + (st.blocked ? " blocked" : ""));
     const box = el("div", "info");
-    box.append(el("div", "t", t.title), el("div", "a", t.artist), spotifyLink(t));
-    const b = addButton(onList.has(t.id) ? ICON_UP : ICON_PLUS);
-    b.setAttribute("aria-label", (onList.has(t.id) ? "Voten für " : "Wünschen: ") + t.title);
-    b.addEventListener("click", () => wish(t, b));
-    li.append(cover(t, "cover"), box, b);
+    box.append(el("div", "t", t.title), el("div", "a", t.artist));
+    if (st.text) box.appendChild(el("div", "state", st.text));
+    let b;
+    if (st.blocked) {
+      b = el("div", "add off");
+      b.appendChild(icon(ICON_CHECK));
+      b.setAttribute("aria-hidden", "true");
+    } else {
+      b = addButton(st.vote ? ICON_UP : ICON_PLUS);
+      if (st.vote) b.classList.add("upvote");
+      b.setAttribute("aria-label", (st.vote ? "Voten für " : "Wünschen: ") + t.title);
+      b.addEventListener("click", () => wish(t, b));
+    }
+    li.append(coverLink(t, "cover"), box, b);
     list.appendChild(li);
   }
+}
+
+// Was ist mit diesem Treffer gerade los? Die Liste auf dem Handy ist aktueller als das Suchergebnis.
+function resultStatus(t) {
+  const sameSong = (a) => a && a.id === t.id;
+  if (state && state.now && sameSong(state.now.track)) return { text: "Läuft gerade", blocked: true };
+  if (state && state.upNext && sameSong(state.upNext.track)) return { text: "Kommt gleich", blocked: true };
+  const w = state && state.queue.find((x) => sameSong(x.track));
+  if (w || t.status === "queued") {
+    const wid = w ? w.wishId : t.wishId;
+    if (myWishes.includes(wid)) return { text: "Ihr Wunsch ist auf der Liste", blocked: true };
+    const voted = myVotes[wid] === 1;
+    return voted ? { text: "Schon auf der Liste, Sie haben gevotet", blocked: true } : { text: "Schon auf der Liste", vote: true };
+  }
+  if (t.status === "playing") return { text: "Läuft gerade", blocked: true };
+  if (t.status === "next") return { text: "Kommt gleich", blocked: true };
+  if (t.status === "played") return { text: "Lief gerade, wieder in " + t.minutes + " Min.", blocked: true };
+  return {};
 }
 
 async function wish(track, btn) {
@@ -264,10 +343,15 @@ async function wish(track, btn) {
       myWishes = myWishes.slice(-50);
       writeStore("daroWishes", myWishes);
     }
+    // Treffer merken, damit er nicht wieder ein Plus bekommt
+    if (r.wishId) {
+      track.status = "queued";
+      track.wishId = r.wishId;
+    }
     btn.replaceChildren(icon(ICON_CHECK));
     btn.classList.add("done");
     toast(r.message);
-    renderQueue();
+    renderQueue(true);
   } catch (e) {
     btn.disabled = false;
     toast(e.message);
@@ -337,14 +421,26 @@ function apply(newState) {
   $("searchBox").classList.toggle("hidden", closed);
   if (closed) clearResults();
   renderHistory();
-  // Stimmen zu Wünschen, die es nicht mehr gibt, vergessen
-  const ids = new Set(state.queue.map((w) => w.wishId));
-  for (const id of Object.keys(myVotes)) if (!ids.has(id)) delete myVotes[id];
-  writeStore("daroVotes", myVotes);
-  renderNow();
+  // Stimmen zu Wünschen, die es nicht mehr gibt, vergessen (nur wenn wir die ganze Liste kennen)
+  if (!state.queueTotal || state.queueTotal === state.queue.length) {
+    const ids = new Set(state.queue.map((w) => w.wishId));
+    for (const id of Object.keys(myVotes)) if (!ids.has(id)) delete myVotes[id];
+    writeStore("daroVotes", myVotes);
+  }
+  nowClock = state.now
+    ? { progressMs: state.now.progressMs || 0, receivedAt: Date.now(), durationMs: state.now.track.durationMs || 0, playing: state.now.isPlaying }
+    : null;
+  const nowKey = JSON.stringify(state.now && [state.now.track.id, state.now.isPlaying]);
+  if (nowKey !== lastNowKey) {
+    lastNowKey = nowKey;
+    renderNow();
+  } else tickProgress();
   renderQueue();
   renderMine();
+  // Offene Suchergebnisse an den neuen Stand anpassen (z. B. Plus wird zu Voten)
+  if (lastResults.length && !$("results").classList.contains("hidden") && !document.querySelector("#results .add:disabled")) renderResults();
 }
+let lastNowKey = "";
 
 let ws = null;
 let pollTimer = null;

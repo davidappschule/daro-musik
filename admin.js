@@ -72,86 +72,190 @@ function action(label, cls, path, body, doneText, confirmText) {
   return b;
 }
 
+function mmss(ms) {
+  const x = Math.max(0, Math.round(ms / 1000));
+  return Math.floor(x / 60) + ":" + String(x % 60).padStart(2, "0");
+}
+
+function coverImg(track, cls) {
+  const img = el("img", cls);
+  if (track.image) img.src = track.image;
+  img.alt = "";
+  img.loading = "lazy";
+  return img;
+}
+
+// ---------- Läuft gerade, mit Fortschritt ----------
+let nowKey = "";
+let nowClock = null;
 function renderNow(st) {
   const box = $("now");
+  const n = st.now;
+  nowClock = n ? { p: n.progressMs || 0, at: Date.now(), d: n.track.durationMs || 0, playing: n.isPlaying } : null;
+  // Knopf Pause / Weiter passend zum Zustand
+  $("transport").classList.toggle("hidden", !n);
+  $("playBtn").replaceChildren();
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("aria-hidden", "true");
+  const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+  path.setAttribute("d", n && n.isPlaying ? "M6 5h4v14H6zM14 5h4v14h-4z" : "M7 5v14l12-7z");
+  svg.appendChild(path);
+  $("playBtn").append(svg, n && n.isPlaying ? "Pause" : "Weiter");
+  $("playBtn").dataset.playing = n && n.isPlaying ? "1" : "";
+
+  const key = JSON.stringify(n && [n.track.id, n.isPlaying]);
+  if (key === nowKey) return tickNow();
+  nowKey = key;
   box.replaceChildren();
-  if (!st.now) {
+  if (!n) {
     box.appendChild(el("p", "idle", "Gerade läuft nichts."));
     return;
   }
   const wrap = el("div", "nowplaying");
-  const img = el("img", "cover");
-  if (st.now.track.image) img.src = st.now.track.image;
-  img.alt = "";
-  const txt = el("div");
-  txt.append(
-    el("div", "label", st.now.isPlaying ? "Läuft gerade" : "Pausiert"),
-    el("div", "title", st.now.track.title),
-    el("div", "artist", st.now.track.artist)
-  );
-  wrap.append(img, txt);
-  box.appendChild(wrap);
+  const txt = el("div", "nowtext");
+  txt.append(el("div", "label", n.isPlaying ? "Läuft gerade" : "Pausiert"), el("div", "title", n.track.title), el("div", "artist", n.track.artist));
+  wrap.append(coverImg(n.track, "cover"), txt);
+  const bar = el("div", "progress");
+  const b = el("div", "bar");
+  b.appendChild(el("div", "fill"));
+  bar.append(el("span", "t0"), b, el("span", "t1"));
+  box.append(wrap, bar);
+  tickNow();
 }
+function tickNow() {
+  const bar = document.querySelector("#now .progress");
+  if (!bar || !nowClock) return;
+  const p = Math.min(nowClock.d, nowClock.p + (nowClock.playing ? Date.now() - nowClock.at : 0));
+  bar.querySelector(".fill").style.width = (nowClock.d ? (100 * p) / nowClock.d : 0) + "%";
+  bar.querySelector(".t0").textContent = mmss(p);
+  bar.querySelector(".t1").textContent = "-" + mmss(nowClock.d - p);
+}
+setInterval(tickNow, 1000);
 
+// ---------- Warteliste: kompakt, Aktionen hinter den drei Punkten ----------
+let queueKey = "";
 function renderQueue(st) {
   const box = $("queue");
+  const labels = lastStatus.wishLabels || {};
+  const key = JSON.stringify([st.upNext && st.upNext.wishId, st.queue.map((w) => [w.wishId, w.score, w.pinned, labels[w.wishId]]), lastStatus.vipWishes]);
+  const total = st.queue.length + (st.upNext ? 1 : 0);
+  $("queueCount").textContent = st.queue.length ? (st.queue.length === 1 ? "1 Wunsch" : st.queue.length + " Wünsche") : "";
+  $("queueBadge").textContent = String(st.queue.length);
+  $("queueBadge").classList.toggle("hidden", !st.queue.length);
+  if (key === queueKey) return;
+  queueKey = key;
   box.replaceChildren();
   if (st.upNext) {
-    const row = el("div", "adminrow");
-    const top = el("div", "top");
-    const img = el("img", "cover");
-    if (st.upNext.track.image) img.src = st.upNext.track.image;
-    img.alt = "";
+    const row = el("div", "qrow");
     const info = el("div", "info");
-    info.append(el("div", "t", st.upNext.track.title), el("div", "a", st.upNext.track.artist), el("span", "tag", "Schon an Spotify gegeben"));
-    top.append(el("div", "pos", "»"), img, info);
-    row.appendChild(top);
+    info.append(el("div", "t", st.upNext.track.title), el("div", "a", st.upNext.track.artist), el("span", "tag", "Kommt gleich"));
+    row.append(el("div", "pos", "»"), coverImg(st.upNext.track, "cover"), info, el("div"), el("div"));
     box.appendChild(row);
   }
   st.queue.forEach((w, i) => {
-    const row = el("div", "adminrow");
-    const top = el("div", "top");
-    const img = el("img", "cover");
-    if (w.track.image) img.src = w.track.image;
-    img.alt = "";
+    const row = el("div", "qrow");
     const info = el("div", "info");
-    info.append(el("div", "t", w.track.title), el("div", "a", w.track.artist + "  (Votes: " + w.score + ")"));
-    const isVip = (lastStatus.vipWishes || []).includes(w.wishId);
-    const who = (lastStatus.wishLabels || {})[w.wishId] || "";
-    const fromPhone = who.startsWith("Gast") || who.startsWith("VIP");
-    if (who) info.appendChild(el("span", isVip ? "tag" : "who", who));
-    top.append(el("div", "pos", String(i + 1)), img, info);
-    const btns = el("div", "btnrow");
-    btns.appendChild(action("Löschen", "quiet", "/api/admin/remove", { wishId: w.wishId }, "Gelöscht"));
-    if (fromPhone && !isVip) btns.appendChild(vipButton(w));
-    btns.appendChild(action("Song sperren", "danger", "/api/admin/remove", { wishId: w.wishId, banTrack: true }, "Song gelöscht und für heute gesperrt"));
-    if (fromPhone) {
-      btns.appendChild(action("Handy sperren", "danger", "/api/admin/remove", { wishId: w.wishId, blockDevice: true }, "Handy gesperrt, alle seine Wünsche gelöscht",
-        "Alle Wünsche von diesem Handy löschen und das Handy für weitere Wünsche sperren?"));
-    }
-    row.append(top, btns);
+    const who = labels[w.wishId] || "";
+    const a = el("div", "a");
+    if (w.pinned) a.appendChild(el("span", "pin", "Oben"));
+    a.append(who ? who + ", " + w.track.artist : w.track.artist);
+    info.append(el("div", "t", w.track.title), a);
+    const sc = el("div", "score" + (w.score > 0 ? " plus" : w.score < 0 ? " minus" : ""), (w.score > 0 ? "+" : "") + w.score);
+    sc.title = "Votes";
+    const more = el("button", "more-btn");
+    more.type = "button";
+    more.setAttribute("aria-label", "Aktionen für " + w.track.title);
+    more.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="2.2"/><circle cx="12" cy="12" r="2.2"/><circle cx="19" cy="12" r="2.2"/></svg>';
+    more.addEventListener("click", () => openSheet(w));
+    row.append(el("div", "pos", String(i + 1)), coverImg(w.track, "cover"), info, sc, more);
     box.appendChild(row);
   });
-  if (!st.upNext && !st.queue.length) box.appendChild(el("p", "empty", "Keine Wünsche."));
+  if (!total) box.appendChild(el("p", "empty", "Noch keine Wünsche."));
 }
 
-// VIP-Knopf: fragt nach einem Namen, z. B. "Brautpaar"
-function vipButton(w) {
-  const b = el("button", "quiet", "VIP machen");
+// ---------- Aktionsblatt für einen Wunsch ----------
+function closeSheet() {
+  $("sheet").classList.add("hidden");
+  $("sheetBody").replaceChildren();
+}
+$("sheet").addEventListener("click", (ev) => {
+  if (ev.target === $("sheet")) closeSheet();
+});
+document.addEventListener("keydown", (ev) => {
+  if (ev.key === "Escape") closeSheet();
+});
+
+function sheetButton(label, cls, fn) {
+  const b = el("button", cls, label);
+  b.type = "button";
   b.addEventListener("click", async () => {
-    const name = prompt("Name für dieses Handy (zum Beispiel Brautpaar). Darf leer bleiben.", "");
-    if (name === null) return;
     b.disabled = true;
     try {
-      await api("/api/admin/vip-device", { wishId: w.wishId, name });
-      toast("Dieses Handy ist jetzt VIP");
-      await refresh();
+      await fn();
     } catch (e) {
       toast(e.message);
       b.disabled = false;
     }
   });
   return b;
+}
+
+function openSheet(w) {
+  const body = $("sheetBody");
+  body.replaceChildren();
+  const head = el("div", "head");
+  const ht = el("div");
+  const who = (lastStatus.wishLabels || {})[w.wishId] || "";
+  ht.append(el("div", "t", w.track.title), el("div", "a", w.track.artist + (who ? ", " + who : "")));
+  head.append(coverImg(w.track, "cover"), ht);
+  body.appendChild(head);
+
+  const isVip = (lastStatus.vipWishes || []).includes(w.wishId);
+  const fromPhone = who.startsWith("Gast") || who.startsWith("VIP");
+  const run = async (path, data, text) => {
+    await api(path, data);
+    closeSheet();
+    toast(text);
+    refresh().catch(() => {});
+  };
+
+  body.appendChild(sheetButton(w.pinned ? "Wieder normal einsortieren" : "Ganz nach oben", "", () =>
+    run("/api/admin/pin", { wishId: w.wishId }, w.pinned ? "Wieder normal einsortiert" : "Kommt als Nächstes dran")));
+
+  if (fromPhone && !isVip) {
+    const vip = sheetButton("Handy zum VIP machen", "quiet", async () => {
+      // Name abfragen, direkt im Blatt
+      vip.remove();
+      const lab = el("label", null, "Name für dieses Handy (darf leer bleiben)");
+      const inp = el("input");
+      inp.type = "text";
+      inp.maxLength = 30;
+      inp.placeholder = "z. B. Brautpaar";
+      lab.htmlFor = inp.id = "vipName";
+      const ok = sheetButton("VIP speichern", "", () => run("/api/admin/vip-device", { wishId: w.wishId, name: inp.value.trim() }, "Dieses Handy ist jetzt VIP"));
+      body.insertBefore(ok, cancel);
+      body.insertBefore(inp, ok);
+      body.insertBefore(lab, inp);
+      inp.focus();
+    });
+    body.appendChild(vip);
+  }
+
+  body.appendChild(sheetButton("Wunsch löschen", "quiet", () => run("/api/admin/remove", { wishId: w.wishId }, "Gelöscht")));
+  body.appendChild(sheetButton("Song löschen und sperren", "danger", () =>
+    run("/api/admin/remove", { wishId: w.wishId, banTrack: true }, "Song gelöscht und für heute gesperrt")));
+  if (fromPhone) {
+    body.appendChild(sheetButton("Handy sperren", "danger", async () => {
+      if (!confirm("Alle Wünsche von diesem Handy löschen und das Handy für weitere Wünsche sperren?")) throw new Error("Abgebrochen");
+      await run("/api/admin/remove", { wishId: w.wishId, blockDevice: true }, "Handy gesperrt, alle seine Wünsche gelöscht");
+    }));
+  }
+  const cancel = el("button", "quiet cancel", "Abbrechen");
+  cancel.type = "button";
+  cancel.addEventListener("click", closeSheet);
+  body.appendChild(cancel);
+  $("sheet").classList.remove("hidden");
 }
 
 function renderNoGo(s) {
@@ -202,6 +306,7 @@ async function refresh() {
 
   renderNow(s.state);
   renderQueue(s.state);
+  $("headEvent").textContent = s.eventName || "DaRo VT Musikwünsche";
   renderNoGo(s);
   // Warnbalken
   const wl = $("warnList");
@@ -256,8 +361,34 @@ function simple(id, path, body, doneText) {
 }
 
 simple("skipBtn", "/api/admin/skip", {}, (r) => (r.playing ? "Jetzt kommt: " + r.playing : "Übersprungen"));
-simple("pauseBtn", "/api/admin/pause", {}, "Pausiert");
-simple("resumeBtn", "/api/admin/pause", { resume: true }, "Läuft weiter");
+$("playBtn").addEventListener("click", async () => {
+  const b = $("playBtn");
+  const playing = !!b.dataset.playing;
+  b.disabled = true;
+  try {
+    await api("/api/admin/pause", playing ? {} : { resume: true });
+    toast(playing ? "Pausiert" : "Läuft weiter");
+    await refresh();
+  } catch (e) {
+    toast(e.message);
+  } finally {
+    b.disabled = false;
+  }
+});
+
+// ---------- Reiter ----------
+function showTab(name) {
+  for (const b of document.querySelectorAll(".tabs button")) b.setAttribute("aria-selected", b.dataset.tab === name ? "true" : "false");
+  for (const p of document.querySelectorAll("[data-panel]")) p.classList.toggle("hidden", p.dataset.panel !== name);
+  try { localStorage.setItem("daroAdminTab", name); } catch (e) {}
+}
+for (const b of document.querySelectorAll(".tabs button")) b.addEventListener("click", () => {
+  showTab(b.dataset.tab);
+  window.scrollTo({ top: Math.min(window.scrollY, document.querySelector(".tabs").offsetTop) });
+});
+let startTab = "live";
+try { startTab = localStorage.getItem("daroAdminTab") || "live"; } catch (e) {}
+showTab(["live", "add", "rules", "setup"].includes(startTab) ? startTab : "live");
 simple("startBtn", "/api/admin/start", {}, (r) => "Party läuft auf: " + r.device);
 simple("stopBtn", "/api/admin/stop", {}, "Automatik gestoppt. Spotify spielt einfach weiter.");
 simple("unblockBtn", "/api/admin/unblock", {}, "Alle Handys sind wieder freigegeben");

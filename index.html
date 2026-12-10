@@ -2,12 +2,13 @@
 <html lang="de">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="description" content="Musikwünsche für die Party: Song suchen, wünschen und voten.">
   <meta name="theme-color" content="#1b2440">
   <title>Musikwünsche</title>
   <link rel="preload" href="atkinson-400.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="bricolage-800.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="style.css?v=7">
+  <link rel="stylesheet" href="style.css?v=9">
 </head>
 <body>
   <header class="stage">
@@ -35,7 +36,7 @@
 
   <section class="section">
     <div class="wrap">
-      <h2>Als Nächstes</h2>
+      <div class="sechead"><h2>Als Nächstes</h2><span id="queueCount" class="count"></span></div>
       <ul id="queue" class="rows"></ul>
     </div>
   </section>
@@ -57,7 +58,7 @@
   <div id="mine" class="mine hidden" role="status" aria-live="polite"></div>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script src="config.js?v=7"></script>
-  <script src="app.js?v=7"></script>
+  <script src="config.js?v=9"></script>
+  <script src="app.js?v=9"></script>
 </body>
 </html>

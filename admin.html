@@ -2,20 +2,25 @@
 <html lang="de">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="robots" content="noindex">
   <meta name="theme-color" content="#1b2440">
   <title>Musikwünsche Admin</title>
-  <link rel="stylesheet" href="style.css?v=7">
+  <link rel="preload" href="atkinson-400.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="style.css?v=9">
 </head>
 <body>
   <header class="stage">
     <div class="wrap">
       <div class="brand">
         <h1>Admin</h1>
-        <small>DaRo VT Musikwünsche</small>
+        <small id="headEvent">DaRo VT Musikwünsche</small>
       </div>
       <div id="now"></div>
+      <div id="transport" class="transport hidden">
+        <button id="playBtn" type="button"></button>
+        <button id="skipBtn" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5.5v13l9-6.5zM16 5h3v14h-3z"/></svg>Überspringen</button>
+      </div>
     </div>
   </header>
 
@@ -30,136 +35,155 @@
   </section>
 
   <div id="adminBox" class="hidden">
+    <nav class="tabs" aria-label="Bereiche">
+      <div class="wrap" role="tablist">
+        <button type="button" role="tab" data-tab="live">Live<span id="queueBadge" class="badge hidden"></span></button>
+        <button type="button" role="tab" data-tab="add">Hinzufügen</button>
+        <button type="button" role="tab" data-tab="rules">Regeln</button>
+        <button type="button" role="tab" data-tab="setup">Einrichten</button>
+      </div>
+    </nav>
+
     <div id="warnings" class="warnbar hidden"><div class="wrap" id="warnList"></div></div>
 
-    <section class="section">
-      <div class="wrap panel">
-        <button id="qrBtn">QR-Code groß zeigen</button>
-        <button id="wishToggle" class="quiet">Wünsche schließen</button>
-        <div class="btnrow">
-          <button id="skipBtn" class="quiet">Song überspringen</button>
-          <button id="pauseBtn" class="quiet">Pause</button>
-          <button id="resumeBtn" class="quiet">Weiter</button>
+    <!-- ===== Live ===== -->
+    <div data-panel="live">
+      <section class="section">
+        <div class="wrap panel">
+          <div class="quickrow">
+            <button id="qrBtn" type="button">QR-Code zeigen</button>
+            <button id="wishToggle" type="button" class="quiet">Wünsche schließen</button>
+          </div>
         </div>
-      </div>
-    </section>
+      </section>
 
-    <section class="section">
-      <div class="wrap panel">
-        <h2>Veranstaltung</h2>
-        <div id="eventInfo" class="hint" style="margin:0"></div>
-        <form id="eventForm" class="panel" style="padding:0">
-          <input id="eventName" type="text" placeholder="z. B. 60. Geburtstag Gisela" maxlength="60">
-          <button type="submit" class="quiet">Neue Veranstaltung starten</button>
-        </form>
-        <p class="hint" style="margin:0">Leert die Warteliste und setzt VIPs, gesperrte Handys und gesperrte Songs zurück. No-Go-Künstler bleiben.</p>
-      </div>
-    </section>
-
-    <section class="section">
-      <div class="wrap panel">
-        <h2>Song hinzufügen</h2>
-        <form id="addForm" class="searchfield" autocomplete="off" role="search">
-          <svg class="mag" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg>
-          <input id="addQ" type="search" placeholder="Song oder Künstler suchen" enterkeyhint="search" aria-label="Song suchen">
-        </form>
-        <ul id="addResults" class="results hidden"></ul>
-        <p class="hint" style="margin:0">Deine Songs kommen ganz nach oben, ohne Grenzen und ohne 30-Minuten-Sperre.</p>
-      </div>
-    </section>
-
-    <section class="section">
-      <div class="wrap">
-        <h2>Warteliste</h2>
-        <div id="queue"></div>
-      </div>
-    </section>
-
-    <section class="section">
-      <div class="wrap panel">
-        <h2>Playlist in die Warteliste laden</h2>
-        <p class="hint" style="margin:0">Alle Songs kommen in die Warteliste und können gevotet werden. Gästewünsche mit Votes kommen trotzdem zuerst. Geht nur mit Playlists, die deinem Spotify-Konto gehören. Eine Kunden-Playlist vorher in Spotify kopieren: drei Punkte, Zu anderer Playlist hinzufügen, Neue Playlist.</p>
-        <input id="importLink" type="text" placeholder="Spotify-Link zur Playlist einfügen">
-        <button id="importBtn" class="quiet">Songs laden</button>
-      </div>
-    </section>
-
-    <section class="section">
-      <div class="wrap panel">
-        <h2>Regeln für Gäste</h2>
-        <label for="maxMinutes"><strong>Längste erlaubte Songlänge</strong></label>
-        <select id="maxMinutes">
-          <option value="5">5 Minuten</option>
-          <option value="6">6 Minuten</option>
-          <option value="7">7 Minuten</option>
-          <option value="8">8 Minuten</option>
-          <option value="10">10 Minuten</option>
-          <option value="0">Keine Grenze</option>
-        </select>
-        <label class="check"><input type="checkbox" id="hideExplicit"> Explizite Songs ausblenden</label>
-        <p class="hint" style="margin:0">Gäste sehen solche Songs gar nicht erst. Du selbst kannst sie über „Song hinzufügen“ trotzdem einreihen.</p>
-      </div>
-    </section>
-
-    <section class="section">
-      <div class="wrap panel">
-        <h2>VIP</h2>
-        <p class="hint" style="margin:0">VIP-Handys haben keine Grenzen und können so viele Songs wünschen, wie sie wollen. Zum Beispiel für das Geburtstagskind oder das Brautpaar. Den Link einfach per WhatsApp schicken oder am Handy öffnen.</p>
-        <div id="vipInfo" class="hint" style="margin:0"></div>
-        <div class="btnrow">
-          <button id="vipShareBtn">VIP-Link teilen</button>
-          <button id="vipResetBtn" class="quiet">Alle VIPs zurücksetzen</button>
+      <section class="section">
+        <div class="wrap">
+          <div class="sechead"><h2>Warteliste</h2><span id="queueCount" class="count"></span></div>
+          <div id="queue"></div>
         </div>
-      </div>
-    </section>
+      </section>
+    </div>
 
-    <section class="section">
-      <div class="wrap panel">
-        <h2>No-Go-Künstler</h2>
-        <p class="hint" style="margin:0">Diese Künstler tauchen in der Suche nicht auf und können nicht gewünscht werden.</p>
-        <form id="nogoForm" class="searchrow">
-          <input id="nogoName" type="text" placeholder="Name des Künstlers">
-          <button type="submit">Sperren</button>
-        </form>
-        <div id="nogoList" class="chips"></div>
-        <h2 style="margin-top:10px">Gesperrte Songs</h2>
-        <div id="nogoTracks" class="chips"></div>
-        <h2 style="margin-top:10px">Gesperrte Handys</h2>
-        <div id="blockedInfo" class="hint" style="margin:0"></div>
-        <div class="btnrow"><button id="unblockBtn" class="quiet">Alle Handys wieder freigeben</button></div>
-      </div>
-    </section>
-
-    <section class="section">
-      <div class="wrap panel">
-        <h2>Party</h2>
-        <div id="runStatus"></div>
-        <div class="btnrow">
-          <button id="startBtn">Party starten</button>
-          <button id="stopBtn" class="quiet">Automatik stoppen</button>
+    <!-- ===== Hinzufügen ===== -->
+    <div data-panel="add" class="hidden">
+      <section class="section">
+        <div class="wrap panel">
+          <h2>Song hinzufügen</h2>
+          <form id="addForm" class="searchfield" autocomplete="off" role="search">
+            <svg class="mag" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg>
+            <input id="addQ" type="search" placeholder="Song oder Künstler suchen" enterkeyhint="search" aria-label="Song suchen">
+          </form>
+          <ul id="addResults" class="results hidden"></ul>
+          <p class="hint" style="margin:0">Deine Songs kommen ganz nach oben, ohne Grenzen und ohne 30-Minuten-Sperre.</p>
         </div>
-        <p class="hint" style="margin:0">„Party starten“ spielt die Ersatz-Playlist ab und reiht ab dann Wünsche automatisch ein. „Automatik stoppen“ lässt die Musik weiterlaufen, gibt aber keine Wünsche mehr an Spotify.</p>
-        <div id="lastError" class="status-bad hidden"></div>
-      </div>
-    </section>
+      </section>
 
-    <section class="section">
-      <div class="wrap panel">
-        <h2>Ersatz-Playlist</h2>
-        <div id="fallbackStatus" class="hint" style="margin:0"></div>
-        <input id="fallback" type="text" placeholder="Spotify-Link zur Playlist einfügen">
-        <button id="saveFallback" class="quiet">Playlist speichern</button>
-      </div>
-    </section>
+      <section class="section">
+        <div class="wrap panel">
+          <h2>Playlist in die Warteliste laden</h2>
+          <p class="hint" style="margin:0">Alle Songs kommen in die Warteliste und können gevotet werden. Gästewünsche mit Votes kommen trotzdem zuerst.</p>
+          <p class="hint" style="margin:0">Geht nur mit Playlists, die deinem Spotify-Konto gehören. Eine Kunden-Playlist vorher in Spotify kopieren: drei Punkte, Zu anderer Playlist hinzufügen, Neue Playlist.</p>
+          <input id="importLink" type="text" placeholder="Spotify-Link zur Playlist einfügen">
+          <button id="importBtn" type="button" class="quiet">Songs laden</button>
+        </div>
+      </section>
+    </div>
 
-    <section class="section">
-      <div class="wrap panel">
-        <h2>Spotify-Verbindung</h2>
-        <div id="spotifyStatus"></div>
-        <button id="connectBtn" class="quiet">Mit Spotify verbinden</button>
-        <button id="logoutBtn" class="quiet">Abmelden</button>
-      </div>
-    </section>
+    <!-- ===== Regeln ===== -->
+    <div data-panel="rules" class="hidden">
+      <section class="section">
+        <div class="wrap panel">
+          <h2>Regeln für Gäste</h2>
+          <label for="maxMinutes"><strong>Längste erlaubte Songlänge</strong></label>
+          <select id="maxMinutes">
+            <option value="5">5 Minuten</option>
+            <option value="6">6 Minuten</option>
+            <option value="7">7 Minuten</option>
+            <option value="8">8 Minuten</option>
+            <option value="10">10 Minuten</option>
+            <option value="0">Keine Grenze</option>
+          </select>
+          <label class="check"><input type="checkbox" id="hideExplicit"> Explizite Songs ausblenden</label>
+          <p class="hint" style="margin:0">Gäste sehen solche Songs gar nicht erst. Du selbst kannst sie über „Hinzufügen“ trotzdem einreihen.</p>
+        </div>
+      </section>
+
+      <section class="section">
+        <div class="wrap panel">
+          <h2>VIP</h2>
+          <p class="hint" style="margin:0">VIP-Handys können unbegrenzt Songs wünschen, zum Beispiel das Geburtstagskind oder das Brautpaar. Den Link per WhatsApp schicken. Oder in der Warteliste bei einem Wunsch auf die drei Punkte tippen.</p>
+          <div id="vipInfo" class="hint" style="margin:0"></div>
+          <div class="btnrow">
+            <button id="vipShareBtn" type="button">VIP-Link teilen</button>
+            <button id="vipResetBtn" type="button" class="quiet">Alle VIPs zurücksetzen</button>
+          </div>
+        </div>
+      </section>
+
+      <section class="section">
+        <div class="wrap panel">
+          <h2>No-Go-Künstler</h2>
+          <p class="hint" style="margin:0">Diese Künstler tauchen in der Suche nicht auf und können nicht gewünscht werden.</p>
+          <form id="nogoForm" class="searchrow">
+            <input id="nogoName" type="text" placeholder="Name des Künstlers">
+            <button type="submit">Sperren</button>
+          </form>
+          <div id="nogoList" class="chips"></div>
+          <h2 style="margin-top:10px">Gesperrte Songs</h2>
+          <div id="nogoTracks" class="chips"></div>
+          <h2 style="margin-top:10px">Gesperrte Handys</h2>
+          <div id="blockedInfo" class="hint" style="margin:0"></div>
+          <div class="btnrow"><button id="unblockBtn" type="button" class="quiet">Alle Handys wieder freigeben</button></div>
+        </div>
+      </section>
+    </div>
+
+    <!-- ===== Einrichten ===== -->
+    <div data-panel="setup" class="hidden">
+      <section class="section">
+        <div class="wrap panel">
+          <h2>Party</h2>
+          <div id="runStatus"></div>
+          <div class="btnrow">
+            <button id="startBtn" type="button">Party starten</button>
+            <button id="stopBtn" type="button" class="quiet">Automatik stoppen</button>
+          </div>
+          <p class="hint" style="margin:0">„Party starten“ spielt die Ersatz-Playlist ab und reiht ab dann Wünsche automatisch ein. „Automatik stoppen“ lässt die Musik weiterlaufen, gibt aber keine Wünsche mehr an Spotify.</p>
+          <div id="lastError" class="status-bad hidden"></div>
+        </div>
+      </section>
+
+      <section class="section">
+        <div class="wrap panel">
+          <h2>Veranstaltung</h2>
+          <div id="eventInfo" class="hint" style="margin:0"></div>
+          <form id="eventForm" class="panel" style="padding:0">
+            <input id="eventName" type="text" placeholder="z. B. 60. Geburtstag Gisela" maxlength="60">
+            <button type="submit" class="quiet">Neue Veranstaltung starten</button>
+          </form>
+          <p class="hint" style="margin:0">Leert die Warteliste und setzt VIPs, gesperrte Handys und gesperrte Songs zurück. No-Go-Künstler bleiben.</p>
+        </div>
+      </section>
+
+      <section class="section">
+        <div class="wrap panel">
+          <h2>Ersatz-Playlist</h2>
+          <div id="fallbackStatus" class="hint" style="margin:0"></div>
+          <input id="fallback" type="text" placeholder="Spotify-Link zur Playlist einfügen">
+          <button id="saveFallback" type="button" class="quiet">Playlist speichern</button>
+        </div>
+      </section>
+
+      <section class="section">
+        <div class="wrap panel">
+          <h2>Spotify-Verbindung</h2>
+          <div id="spotifyStatus"></div>
+          <button id="connectBtn" type="button" class="quiet">Mit Spotify verbinden</button>
+          <button id="logoutBtn" type="button" class="quiet">Abmelden</button>
+        </div>
+      </section>
+    </div>
   </div>
 
   <footer>
@@ -167,16 +191,18 @@
   </footer>
 
   <div id="qrOverlay" class="qr-overlay hidden">
-    <button id="qrClose" class="quiet">Schließen</button>
+    <button id="qrClose" type="button" class="quiet">Schließen</button>
     <h2 id="qrTitle">Musikwünsche</h2>
     <div id="qrBox" class="qr"></div>
     <div class="url">musik.darovt.de</div>
   </div>
 
+  <div id="sheet" class="sheet-back hidden"><div class="sheet" id="sheetBody" role="dialog" aria-modal="true"></div></div>
+
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script src="qrcode.js?v=7"></script>
-  <script src="config.js?v=7"></script>
-  <script src="admin.js?v=8"></script>
+  <script src="qrcode.js?v=9"></script>
+  <script src="config.js?v=9"></script>
+  <script src="admin.js?v=9"></script>
 </body>
 </html>

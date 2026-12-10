@@ -1,4 +1,4 @@
-// DaRo VT Musikwünsche, Backend Stufe 2
+// DaRo VT Musikwünsche, Backend
 // Gäste suchen Songs, wünschen und stimmen ab.
 // Kurz vor Ende des laufenden Songs gibt das Backend den Wunsch mit den meisten Stimmen an Spotify.
 // Ist die Liste leer, läuft die Ersatz-Playlist weiter.
@@ -6,7 +6,7 @@
 import { DurableObject } from "cloudflare:workers";
 
 // ---------- Einstellungen ----------
-const VERSION = "7.2";                 // damit man von außen prüfen kann, ob das Update hochgeladen ist
+const VERSION = "8";                 // damit man von außen prüfen kann, ob das Update hochgeladen ist
 const MAX_OPEN_WISHES = 10;          // offene Wünsche pro Handy
 const WISH_BATCH = 5;                // so viele Wünsche gehen direkt hintereinander
 const WISH_PAUSE_MS = 2 * 60 * 1000; // danach diese Pause
@@ -23,6 +23,7 @@ const ADMIN_MAX_FAILS = 10;          // so viele falsche Passwörter ...
 const ADMIN_LOCK_MS = 15 * 60 * 1000; // ... dann ist der Admin so lange gesperrt
 const IP_WISH_LIMIT = 40;            // Wünsche pro Internetanschluss in 2 Minuten (großzügig, wegen gemeinsamem WLAN)
 const DAY_MS = 24 * 60 * 60 * 1000;
+const PUBLIC_QUEUE_MAX = 50;         // so viele Songs bekommen die Gäste-Handys (spart Daten bei großen Playlists)
 const SCOPES = "user-read-playback-state user-modify-playback-state user-read-currently-playing";
 
 function corsHeaders(env) {
@@ -130,7 +131,7 @@ function score(w) {
 // Reihenfolge: meiste Stimmen zuerst, bei Gleichstand wer zuerst gewünscht hat
 // Vom Admin hinzugefügte Songs ("pinned") stehen immer ganz oben
 function sortQueue(queue) {
-  return queue.sort((a, b) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0) || score(b) - score(a) || a.at - b.at);
+  return queue.sort((a, b) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0) || (b.pinnedAt || 0) - (a.pinnedAt || 0) || score(b) - score(a) || a.at - b.at);
 }
 
 // ---------- Die Party (ein Durable Object = ein gemeinsamer Speicher) ----------
@@ -186,6 +187,7 @@ export class Party extends DurableObject {
         if (p === "/api/admin/add") return json(await this.adminAdd(body));
         if (p === "/api/admin/logout") return json(await this.adminLogout(request));
         if (p === "/api/admin/options") return json(await this.saveOptions(body));
+        if (p === "/api/admin/pin") return json(await this.pinWish(body));
       }
       if (p === "/") return new Response("DaRo VT Musikwünsche Backend läuft.", { headers: { "Content-Type": "text/plain; charset=utf-8" } });
       return json({ error: "Nicht gefunden" }, 404);
@@ -219,6 +221,7 @@ export class Party extends DurableObject {
       throw new UserError(n >= ADMIN_MAX_FAILS ? "Zu viele falsche Versuche. Der Admin ist 15 Minuten gesperrt." : "Falsches Passwort", 401);
     }
     delete fails[ip];
+    for (const [k, v] of Object.entries(fails)) if (!v.until || v.until < Date.now() - DAY_MS) delete fails[k];
     await this.save("adminFails", fails);
     const token = crypto.randomUUID() + crypto.randomUUID();
     const tokens = await this.load("adminTokens", {});
@@ -276,13 +279,18 @@ export class Party extends DurableObject {
       vipWishes: (await this.load("queue", [])).filter((w) => vips[w.device]).map((w) => w.wishId),
       eventName: settings.eventName || "",
       wishLabels: await this.wishLabels(),
-      lastError: await this.load("lastError", null),
+      lastError: await this.recentError(15 * 60 * 1000),
       wishesClosed: !!settings.wishesClosed,
       hideExplicit: !!settings.hideExplicit,
       maxMinutes: settings.maxMinutes === undefined ? DEFAULT_MAX_MINUTES : settings.maxMinutes,
       warnings: await this.warnings(settings, sp),
-      state: await this.publicState(),
+      state: await this.publicState(true),
     };
+  }
+
+  async recentError(maxAge) {
+    const err = await this.load("lastError", null);
+    return err && Date.now() - err.at < maxAge ? err : null;
   }
 
   // Warnungen für den roten Balken im Admin
@@ -290,8 +298,8 @@ export class Party extends DurableObject {
     const out = [];
     if (!sp || !sp.refreshToken) out.push("Spotify ist nicht verbunden. Unten bei Spotify-Verbindung neu verbinden.");
     if (settings.running) {
-      const err = await this.load("lastError", null);
-      if (err && Date.now() - err.at < 3 * 60 * 1000) out.push("Problem mit Spotify: " + err.message);
+      const err = await this.recentError(3 * 60 * 1000);
+      if (err) out.push("Problem mit Spotify: " + err.message);
       const now = await this.load("now", null);
       if (!now || !now.track) out.push("Auf dem Tablet läuft gerade nichts. Ist Spotify offen?");
       else if (!now.isPlaying) out.push("Die Musik ist pausiert.");
@@ -332,17 +340,14 @@ export class Party extends DurableObject {
     const settings = await this.load("settings", {});
     if (!settings.fallbackUri) throw new UserError("Bitte zuerst eine Ersatz-Playlist speichern.");
     const dev = await this.activeDevice();
+    const shuffle = () => this.spotify("PUT", `/me/player/shuffle?state=true&device_id=${encodeURIComponent(dev.id)}`).then(() => true, () => false);
+    const shuffledBefore = await shuffle(); // klappt nur, wenn das Gerät schon aktiv ist
     await this.spotify("PUT", `/me/player/play?device_id=${encodeURIComponent(dev.id)}`, { context_uri: settings.fallbackUri });
-    try {
-      await this.spotify("PUT", `/me/player/shuffle?state=true&device_id=${encodeURIComponent(dev.id)}`);
-    } catch (e) {
-      // Zufallswiedergabe ist nett, aber nicht wichtig
-    }
+    if (!shuffledBefore) await shuffle(); // Zufallswiedergabe ist nett, aber nicht wichtig
     settings.running = true;
     await this.save("settings", settings);
     await this.save("lastError", null);
-    await this.ctx.storage.setAlarm(Date.now() + 2000);
-    await this.broadcast();
+    await this.syncNow();
     return { ok: true, device: dev.name };
   }
 
@@ -380,17 +385,7 @@ export class Party extends DurableObject {
     await new Promise((r) => setTimeout(r, 1200)); // Spotify braucht kurz zum Umschalten
     try {
       const pb = await this.spotify("GET", "/me/player?additional_types=track");
-      if (pb && pb.item) {
-        const prev = await this.load("now", null);
-        let upNext = await this.load("upNext", null);
-        let wishId = prev && prev.track && prev.track.id === pb.item.id ? prev.wishId || null : null;
-        if (upNext && upNext.track.id === pb.item.id) {
-          wishId = upNext.wishId;
-          await this.save("upNext", null);
-        }
-        const remaining = Math.max(0, pb.item.duration_ms - pb.progress_ms);
-        await this.save("now", { track: toTrack(pb.item), isPlaying: !!pb.is_playing, endsAt: Date.now() + remaining, wishId });
-      }
+      if (pb && pb.item) await this.updateNow(pb);
     } catch (e) {
       // nicht schlimm, die Automatik schaut später sowieso nach
     }
@@ -408,8 +403,20 @@ export class Party extends DurableObject {
       if (!/Fehler 403/.test(e.message)) throw e;
     }
     await this.syncNow();
-    await this.ctx.storage.setAlarm(Date.now() + 2000);
     return { ok: true };
+  }
+
+  // Wunsch ganz nach oben holen (oder wieder normal einsortieren)
+  async pinWish(body) {
+    const queue = await this.load("queue", []);
+    const w = queue.find((x) => x.wishId === body.wishId);
+    if (!w) throw new UserError("Diesen Wunsch gibt es nicht mehr.");
+    w.pinned = !w.pinned;
+    if (w.pinned) w.pinnedAt = Date.now();
+    await this.save("queue", sortQueue(queue));
+    await this.wakeForFirstWish(queue);
+    await this.broadcast();
+    return { ok: true, pinned: w.pinned };
   }
 
   // Wunsch löschen, optional Song sperren und/oder Handy sperren
@@ -559,13 +566,22 @@ export class Party extends DurableObject {
     return sp.accessToken;
   }
 
-  async spotify(method, path, body) {
+  async spotify(method, path, body, retried) {
     const t = await this.token();
     const res = await fetch(this.env.SPOTIFY_API + path, {
       method,
       headers: Object.assign({ Authorization: `Bearer ${t}` }, body ? { "Content-Type": "application/json" } : {}),
       body: body ? JSON.stringify(body) : undefined,
     });
+    if (res.status === 401 && !retried) {
+      // Zugang abgelaufen: erneuern und noch einmal versuchen
+      const sp = await this.load("spotify", null);
+      if (sp) {
+        sp.expiresAt = 0;
+        await this.save("spotify", sp);
+      }
+      return this.spotify(method, path, body, true);
+    }
     if (res.status === 204) return null;
     const text = await res.text();
     let data = null;
@@ -596,10 +612,11 @@ export class Party extends DurableObject {
       if (times.length >= SEARCH_LIMIT_PER_5MIN) throw new UserError("Bitte einen Moment warten und dann weitersuchen.", 429);
       times.push(now);
       this.searchCount.set(device, times);
+      if (this.searchCount.size > 2000) this.searchCount.clear(); // Speicher aufräumen
     }
     const key = (url.searchParams.get("admin") ? "admin:" : "") + norm(q);
     const hit = this.searchCache.get(key);
-    if (hit && Date.now() - hit.at < SEARCH_CACHE_MS) return { results: hit.results };
+    if (hit && Date.now() - hit.at < SEARCH_CACHE_MS) return { results: await this.withStatus(hit.results) };
     let data;
     try {
       data = await this.searchSpotify(q);
@@ -618,7 +635,32 @@ export class Party extends DurableObject {
     for (const t of results) this.trackCache.set(t.id, t);
     this.searchCache.set(key, { at: Date.now(), results });
     if (this.searchCache.size > 500) this.searchCache.delete(this.searchCache.keys().next().value);
-    return { results };
+    return { results: await this.withStatus(results) };
+  }
+
+  // Zu jedem Treffer: Steht er schon auf der Liste? Läuft er? Ist er noch gesperrt?
+  async withStatus(results) {
+    const queue = await this.load("queue", []);
+    const upNext = await this.load("upNext", null);
+    const now = await this.load("now", null);
+    const played = await this.load("played", {});
+    const byKey = new Map(queue.map((w) => [baseKey(w.track), w]));
+    return results.map((t) => {
+      const key = baseKey(t);
+      let status = null;
+      let wishId = null;
+      let minutes = null;
+      if (now && now.track && baseKey(now.track) === key) status = "playing";
+      else if (upNext && baseKey(upNext.track) === key) status = "next";
+      else if (byKey.has(key)) {
+        status = "queued";
+        wishId = byKey.get(key).wishId;
+      } else if (played[key] && Date.now() - played[key] < REPLAY_BLOCK_MS) {
+        status = "played";
+        minutes = Math.ceil((played[key] + REPLAY_BLOCK_MS - Date.now()) / 60000);
+      }
+      return Object.assign({}, t, { status, wishId, minutes });
+    });
   }
 
   // Suche bei Spotify. Es gibt drei Wege; der Weg, der zuletzt geklappt hat,
@@ -772,13 +814,14 @@ export class Party extends DurableObject {
     const found = queue.find((w) => w.track.id === id);
     if (found) {
       found.pinned = true;
+      found.pinnedAt = Date.now();
       await this.save("queue", sortQueue(queue));
       await this.broadcast();
       return { ok: true, message: "Stand schon drauf, jetzt ganz oben." };
     }
     let track = this.trackCache.get(id);
     if (!track) track = toTrack(await this.spotify("GET", `/tracks/${id}?market=${MARKET}`));
-    queue.push({ wishId: crypto.randomUUID(), track, device: "admin", at: Date.now(), votes: {}, pinned: true });
+    queue.push({ wishId: crypto.randomUUID(), track, device: "admin", at: Date.now(), votes: {}, pinned: true, pinnedAt: Date.now() });
     await this.save("queue", sortQueue(queue));
     await this.wakeForFirstWish(queue);
     await this.broadcast();
@@ -876,6 +919,7 @@ export class Party extends DurableObject {
       if (times.length >= IP_WISH_LIMIT) throw new UserError("Gerade kommen zu viele Wünsche auf einmal. Bitte kurz warten.", 429);
       times.push(Date.now());
       this.ipWishes.set(ip, times);
+      if (this.ipWishes.size > 2000) this.ipWishes.clear(); // Speicher aufräumen
     }
     const body = await request.json().catch(() => ({}));
     const id = String(body.trackId || "");
@@ -975,7 +1019,7 @@ export class Party extends DurableObject {
   }
 
   // ---------- Was alle sehen dürfen (ohne Handy-Kennungen) ----------
-  async publicState() {
+  async publicState(full) {
     const settings = await this.load("settings", {});
     const sp = await this.load("spotify", null);
     const now = await this.load("now", null);
@@ -987,9 +1031,19 @@ export class Party extends DurableObject {
       history: (await this.load("history", [])).slice(0, 5),
       running: !!settings.running,
       eventName: settings.eventName || "",
-      now: now && now.track ? { track: now.track, isPlaying: now.isPlaying, wishId: now.wishId || null } : null,
+      now: now && now.track
+        ? {
+            track: now.track,
+            isPlaying: now.isPlaying,
+            wishId: now.wishId || null,
+            // Fortschritt: so viele Millisekunden waren zum Zeitpunkt "at" schon gespielt
+            progressMs: Math.max(0, now.track.durationMs - Math.max(0, (now.endsAt || 0) - (now.isPlaying ? Date.now() : now.savedAt || Date.now()))),
+            at: Date.now(),
+          }
+        : null,
       upNext: upNext ? { wishId: upNext.wishId, track: upNext.track } : null,
-      queue: queue.map((w) => ({ wishId: w.wishId, track: w.track, score: score(w) })),
+      queueTotal: queue.length,
+      queue: (full ? queue : queue.slice(0, PUBLIC_QUEUE_MAX)).map((w) => ({ wishId: w.wishId, track: w.track, score: score(w), pinned: !!w.pinned })),
     };
   }
 
@@ -1042,11 +1096,58 @@ export class Party extends DurableObject {
     await this.ctx.storage.setAlarm(Date.now() + Math.max(1500, next));
   }
 
+  // Speichert, was gerade läuft. Bei einem Songwechsel: Verlauf und 30-Minuten-Sperre eintragen,
+  // und den vorgemerkten Wunsch als "läuft jetzt" markieren. Gibt den (evtl. geleerten) upNext zurück.
+  async updateNow(pb) {
+    const item = pb.item;
+    const remaining = Math.max(0, item.duration_ms - pb.progress_ms);
+    const prev = await this.load("now", null);
+    let upNext = await this.load("upNext", null);
+    let wishId = prev && prev.track && prev.track.id === item.id ? prev.wishId || null : null;
+    if (upNext && upNext.track.id === item.id) {
+      wishId = upNext.wishId;
+      upNext = null;
+      await this.save("upNext", null);
+      // Falls der Wunsch zusätzlich noch in der Liste steht (z. B. durch Überspringen), dort entfernen
+      const queue = await this.load("queue", []);
+      const rest = queue.filter((w) => w.wishId !== wishId);
+      if (rest.length !== queue.length) await this.save("queue", rest);
+    }
+    const nowTrack = toTrack(item);
+    await this.save("now", { track: nowTrack, isPlaying: !!pb.is_playing, endsAt: Date.now() + remaining, savedAt: Date.now(), wishId });
+
+    if (!prev || !prev.track || prev.track.id !== item.id) {
+      const played = await this.load("played", {});
+      played[baseKey(nowTrack)] = Date.now();
+      for (const [k, at] of Object.entries(played)) if (Date.now() - at > 2 * REPLAY_BLOCK_MS) delete played[k];
+      await this.save("played", played);
+      // "Lief gerade": der vorherige Song kommt oben in die Liste
+      if (prev && prev.track) {
+        const history = await this.load("history", []);
+        if (!history.length || history[0].id !== prev.track.id) {
+          history.unshift(prev.track);
+          await this.save("history", history.slice(0, 10));
+        }
+      }
+    }
+    return upNext;
+  }
+
+  // Vergleichswert ohne die laufende Uhrzeit, damit nur echte Änderungen gesendet werden
+  async stateKey() {
+    const st = await this.publicState();
+    if (st.now) {
+      delete st.now.progressMs;
+      delete st.now.at;
+    }
+    return JSON.stringify(st);
+  }
+
   async tick() {
     const pb = await this.spotify("GET", "/me/player?additional_types=track");
     let upNext = await this.load("upNext", null);
     let queue = await this.load("queue", []);
-    const before = JSON.stringify(await this.publicState());
+    const before = await this.stateKey();
 
     // Datenschutz: Wünsche älter als 24 Stunden entfernen
     const fresh = queue.filter((w) => Date.now() - w.at < DAY_MS);
@@ -1057,37 +1158,13 @@ export class Party extends DurableObject {
 
     if (!pb || !pb.item) {
       await this.save("now", null);
-      if (JSON.stringify(await this.publicState()) !== before) await this.broadcast();
+      if ((await this.stateKey()) !== before) await this.broadcast();
       return 20000;
     }
 
-    const item = pb.item;
-    const remaining = Math.max(0, item.duration_ms - pb.progress_ms);
-    const prev = await this.load("now", null);
-    let wishId = prev && prev.track && prev.track.id === item.id ? prev.wishId || null : null;
-    if (upNext && upNext.track.id === item.id) {
-      wishId = upNext.wishId;
-      upNext = null;
-      await this.save("upNext", null);
-    }
-    const nowTrack = toTrack(item);
-    await this.save("now", { track: nowTrack, isPlaying: !!pb.is_playing, endsAt: Date.now() + remaining, wishId });
-
-    // Gelaufene Songs merken (für die 30-Minuten-Sperre)
-    if (!prev || !prev.track || prev.track.id !== item.id) {
-      const played = await this.load("played", {});
-      played[baseKey(nowTrack)] = Date.now();
-      // "Lief gerade": der vorherige Song kommt oben in die Liste
-      if (prev && prev.track) {
-        const history = await this.load("history", []);
-        if (!history.length || history[0].id !== prev.track.id) {
-          history.unshift(prev.track);
-          await this.save("history", history.slice(0, 10));
-        }
-      }
-      for (const [k, at] of Object.entries(played)) if (Date.now() - at > 2 * REPLAY_BLOCK_MS) delete played[k];
-      await this.save("played", played);
-    }
+    const remaining = Math.max(0, pb.item.duration_ms - pb.progress_ms);
+    upNext = await this.updateNow(pb);
+    queue = await this.load("queue", []);
     if (upNext && Date.now() - upNext.sentAt > upNext.track.durationMs + 5 * 60 * 1000) {
       upNext = null;
       await this.save("upNext", null);
@@ -1110,7 +1187,7 @@ export class Party extends DurableObject {
       next = Math.min(remaining + 2000, 60000);
     }
 
-    if (JSON.stringify(await this.publicState()) !== before) await this.broadcast();
+    if ((await this.stateKey()) !== before) await this.broadcast();
     return next;
   }
 }
