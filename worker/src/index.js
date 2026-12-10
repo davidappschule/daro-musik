@@ -6,7 +6,7 @@
 import { DurableObject } from "cloudflare:workers";
 
 // ---------- Einstellungen ----------
-const VERSION = "8";                 // damit man von außen prüfen kann, ob das Update hochgeladen ist
+const VERSION = "8.1";                 // damit man von außen prüfen kann, ob das Update hochgeladen ist
 const MAX_OPEN_WISHES = 10;          // offene Wünsche pro Handy
 const WISH_BATCH = 5;                // so viele Wünsche gehen direkt hintereinander
 const WISH_PAUSE_MS = 2 * 60 * 1000; // danach diese Pause
@@ -43,6 +43,13 @@ function originAllowed(request, env) {
 }
 
 // Fehler, deren Text der Gast oder Admin sehen darf
+// Passwort sicher speichern (PBKDF2, 100.000 Runden)
+async function hashPassword(pw, salt) {
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(pw), "PBKDF2", false, ["deriveBits"]);
+  const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt: new TextEncoder().encode(salt), iterations: 100000 }, key, 256);
+  return btoa(String.fromCharCode(...new Uint8Array(bits)));
+}
+
 class UserError extends Error {
   constructor(message, status = 400) {
     super(message);
@@ -165,6 +172,7 @@ export class Party extends DurableObject {
       if (p === "/api/vip" && request.method === "POST") return json(await this.vipJoin(request));
       if (p === "/callback") return this.callback(url);
       if (p === "/api/admin/login" && request.method === "POST") return json(await this.adminLogin(request));
+      if (p === "/api/admin/reset-start" && request.method === "POST") return json(await this.spotifyLoginUrl(url, "reset"));
 
       if (p.startsWith("/api/admin/")) {
         await this.checkAdmin(request);
@@ -188,6 +196,7 @@ export class Party extends DurableObject {
         if (p === "/api/admin/logout") return json(await this.adminLogout(request));
         if (p === "/api/admin/options") return json(await this.saveOptions(body));
         if (p === "/api/admin/pin") return json(await this.pinWish(body));
+        if (p === "/api/admin/password") return json(await this.setPassword(request, body));
       }
       if (p === "/") return new Response("DaRo VT Musikwünsche Backend läuft.", { headers: { "Content-Type": "text/plain; charset=utf-8" } });
       return json({ error: "Nicht gefunden" }, 404);
@@ -204,15 +213,34 @@ export class Party extends DurableObject {
     const ip = request.headers.get("CF-Connecting-IP") || "unbekannt";
     const fails = await this.load("adminFails", {});
     const f = fails[ip];
-    if (f && f.until && f.until > Date.now()) {
+    const body = await request.json().catch(() => ({}));
+    if (!body.resetCode && f && f.until && f.until > Date.now()) {
       const min = Math.ceil((f.until - Date.now()) / 60000);
       throw new UserError(`Zu viele falsche Versuche. Bitte in ${min} Minuten nochmal.`, 429);
     }
-    const body = await request.json().catch(() => ({}));
+
+    // Passwort vergessen: einmaliger Code nach der Anmeldung mit Spotify
+    if (body.resetCode) {
+      const rc = await this.load("resetCode", null);
+      await this.save("resetCode", null);
+      if (!rc || rc.code !== String(body.resetCode) || Date.now() - rc.at > 3 * 60 * 1000) {
+        throw new UserError("Der Link ist abgelaufen. Bitte nochmal auf „Passwort vergessen“ tippen.", 401);
+      }
+      delete fails[ip];
+      await this.save("adminFails", fails);
+      return Object.assign(await this.newAdminToken(), { reset: true });
+    }
+
     const pw = String(body.password || "");
-    const real = this.env.ADMIN_PASSWORD || "";
-    let same = pw.length === real.length && real.length > 0;
-    for (let i = 0; i < Math.min(pw.length, real.length); i++) if (pw[i] !== real[i]) same = false;
+    let same;
+    const stored = await this.load("adminPass", null);
+    if (stored) {
+      same = (await hashPassword(pw, stored.salt)) === stored.hash;
+    } else {
+      const real = this.env.ADMIN_PASSWORD || "";
+      same = pw.length === real.length && real.length > 0;
+      for (let i = 0; i < Math.min(pw.length, real.length); i++) if (pw[i] !== real[i]) same = false;
+    }
     if (!same) {
       await new Promise((r) => setTimeout(r, 700)); // Raten bremsen
       const n = (f && !f.until ? f.n : 0) + 1;
@@ -223,6 +251,10 @@ export class Party extends DurableObject {
     delete fails[ip];
     for (const [k, v] of Object.entries(fails)) if (!v.until || v.until < Date.now() - DAY_MS) delete fails[k];
     await this.save("adminFails", fails);
+    return this.newAdminToken();
+  }
+
+  async newAdminToken() {
     const token = crypto.randomUUID() + crypto.randomUUID();
     const tokens = await this.load("adminTokens", {});
     for (const [t, exp] of Object.entries(tokens)) if (exp < Date.now()) delete tokens[t];
@@ -237,6 +269,19 @@ export class Party extends DurableObject {
     if (!token || !tokens[token] || tokens[token] < Date.now()) {
       throw new UserError("Bitte neu anmelden", 401);
     }
+  }
+
+  // Neues Admin-Passwort festlegen. Alle anderen Anmeldungen fliegen raus.
+  async setPassword(request, body) {
+    const pw = String(body.password || "");
+    if (pw.length < 8) throw new UserError("Das Passwort braucht mindestens 8 Zeichen.");
+    if (pw.length > 200) throw new UserError("Das Passwort ist zu lang.");
+    const salt = crypto.randomUUID();
+    await this.save("adminPass", { salt, hash: await hashPassword(pw, salt), at: Date.now() });
+    const mine = request.headers.get("X-Admin-Token") || "";
+    const tokens = await this.load("adminTokens", {});
+    await this.save("adminTokens", tokens[mine] ? { [mine]: tokens[mine] } : {});
+    return { ok: true };
   }
 
   async adminLogout(request) {
@@ -492,14 +537,17 @@ export class Party extends DurableObject {
   }
 
   // ---------- Spotify-Login (nur für dich als Host) ----------
-  async spotifyLoginUrl(url) {
+  async spotifyLoginUrl(url, mode) {
     if (!this.env.SPOTIFY_CLIENT_ID) throw new UserError("SPOTIFY_CLIENT_ID fehlt im Backend.");
+    if (mode === "reset" && !(await this.ownerId())) {
+      throw new UserError("Geht gerade nicht, weil Spotify nicht verbunden ist. Bitte das Passwort bei Cloudflare neu setzen.");
+    }
     const state = crypto.randomUUID();
-    await this.save("oauthState", { state, at: Date.now() });
+    await this.save("oauthState", { state, at: Date.now(), mode: mode || "connect" });
     const q = new URLSearchParams({
       response_type: "code",
       client_id: this.env.SPOTIFY_CLIENT_ID,
-      scope: SCOPES,
+      scope: mode === "reset" ? "user-read-private" : SCOPES,
       redirect_uri: url.origin + "/callback",
       state,
       show_dialog: "true", // immer fragen, damit man das Konto wechseln kann
@@ -529,13 +577,42 @@ export class Party extends DurableObject {
       return Response.redirect(back + "?spotify=fehler", 302);
     }
     const data = await res.json();
+
+    // Passwort vergessen: Ist das dasselbe Spotify-Konto, das mit der App verbunden ist?
+    if (saved.mode === "reset") {
+      const owner = await this.ownerId();
+      const me = await fetch(this.env.SPOTIFY_API + "/me", { headers: { Authorization: "Bearer " + data.access_token } })
+        .then((r) => (r.ok ? r.json() : null))
+        .catch(() => null);
+      if (!owner || !me || me.id !== owner) return Response.redirect(back + "?reset=fehler", 302);
+      const code = crypto.randomUUID();
+      await this.save("resetCode", { code, at: Date.now() });
+      return Response.redirect(back + "?reset=" + code, 302);
+    }
+
     await this.save("spotify", {
       refreshToken: data.refresh_token,
       accessToken: data.access_token,
       expiresAt: Date.now() + data.expires_in * 1000,
     });
     this.searchCache.clear();
+    await this.save("ownerId", null);
+    await this.ownerId(); // Konto merken, für "Passwort vergessen"
     return Response.redirect(back + "?spotify=ok", 302);
+  }
+
+  // Die Spotify-Kennung des verbundenen Kontos (gemerkt, damit es auch ohne Verbindung klappt)
+  async ownerId() {
+    let id = await this.load("ownerId", null);
+    if (id) return id;
+    try {
+      const me = await this.spotify("GET", "/me");
+      id = me && me.id;
+      if (id) await this.save("ownerId", id);
+    } catch (e) {
+      id = null;
+    }
+    return id;
   }
 
   async token() {

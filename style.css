@@ -1040,3 +1040,7 @@ a, button { -webkit-tap-highlight-color: transparent; }
 .qrow .a { -webkit-line-clamp: 1; }
 
 .result .state { color: var(--muted); font-weight: 400; }
+
+/* Abschnitte nicht unter den Reitern verstecken */
+[data-panel] .section { scroll-margin-top: 60px; }
+.forgot { padding-top: 0; }

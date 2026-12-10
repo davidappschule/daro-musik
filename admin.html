@@ -7,7 +7,7 @@
   <meta name="theme-color" content="#1b2440">
   <title>Musikwünsche Admin</title>
   <link rel="preload" href="atkinson-400.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="style.css?v=9">
+  <link rel="stylesheet" href="style.css?v=10">
 </head>
 <body>
   <header class="stage">
@@ -28,9 +28,14 @@
     <div class="wrap">
       <form id="loginForm" class="panel">
         <label for="pw"><strong>Passwort</strong></label>
+        <input type="text" autocomplete="username" value="admin" hidden>
         <input id="pw" type="password" autocomplete="current-password">
         <button type="submit">Anmelden</button>
       </form>
+      <div class="panel forgot">
+        <button id="forgotBtn" type="button" class="quiet">Passwort vergessen? Mit Spotify anmelden</button>
+        <p class="hint" style="margin:0">Klappt nur mit dem Spotify-Konto, das mit der App verbunden ist. Danach legst du ein neues Passwort fest.</p>
+      </div>
     </div>
   </section>
 
@@ -175,6 +180,21 @@
         </div>
       </section>
 
+      <section class="section" id="pwSection">
+        <div class="wrap panel">
+          <h2>Admin-Passwort ändern</h2>
+          <form id="pwForm" class="panel" style="padding:0">
+            <input type="text" autocomplete="username" value="admin" hidden>
+            <label for="newPw"><strong>Neues Passwort</strong> (mindestens 8 Zeichen)</label>
+            <input id="newPw" type="password" autocomplete="new-password" minlength="8">
+            <label for="newPw2"><strong>Nochmal eingeben</strong></label>
+            <input id="newPw2" type="password" autocomplete="new-password" minlength="8">
+            <button type="submit">Passwort speichern</button>
+          </form>
+          <p class="hint" style="margin:0">Wenn dein Browser fragt, ob er das Passwort speichern soll: Ja. Andere angemeldete Geräte werden abgemeldet.</p>
+        </div>
+      </section>
+
       <section class="section">
         <div class="wrap panel">
           <h2>Spotify-Verbindung</h2>
@@ -201,8 +221,8 @@
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script src="qrcode.js?v=9"></script>
-  <script src="config.js?v=9"></script>
-  <script src="admin.js?v=9"></script>
+  <script src="qrcode.js?v=10"></script>
+  <script src="config.js?v=10"></script>
+  <script src="admin.js?v=10"></script>
 </body>
 </html>

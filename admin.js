@@ -603,8 +603,62 @@ $("logoutBtn").addEventListener("click", async () => {
   showLogin();
 });
 
+// ---------- Passwort vergessen: Anmeldung mit Spotify ----------
+$("forgotBtn").addEventListener("click", async () => {
+  const b = $("forgotBtn");
+  b.disabled = true;
+  try {
+    const res = await fetch(API_BASE + "/api/admin/reset-start", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || "Das hat nicht geklappt.");
+    location.href = data.url;
+  } catch (e) {
+    toast(e.message);
+    b.disabled = false;
+  }
+});
+
+async function resetLogin(code) {
+  try {
+    const res = await fetch(API_BASE + "/api/admin/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ resetCode: code }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || "Anmeldung fehlgeschlagen");
+    setToken({ token: data.token, expiresAt: data.expiresAt });
+    await refresh();
+    showTab("setup");
+    $("pwSection").scrollIntoView({ block: "start" });
+    $("newPw").focus();
+    toast("Angemeldet. Bitte jetzt ein neues Passwort festlegen.");
+  } catch (e) {
+    toast(e.message);
+  }
+}
+
+$("pwForm").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  const a = $("newPw").value;
+  if (a.length < 8) return toast("Das Passwort braucht mindestens 8 Zeichen.");
+  if (a !== $("newPw2").value) return toast("Die beiden Passwörter sind nicht gleich.");
+  try {
+    await api("/api/admin/password", { password: a });
+    $("newPw").value = "";
+    $("newPw2").value = "";
+    toast("Neues Passwort gespeichert");
+  } catch (e) {
+    toast(e.message);
+  }
+});
+
 // Rückmeldung nach dem Spotify-Login
 const params = new URLSearchParams(location.search);
+const resetParam = params.get("reset");
+if (resetParam === "fehler") toast("Das war nicht das Spotify-Konto, das mit der App verbunden ist.");
+else if (resetParam) resetLogin(resetParam);
+if (params.has("reset")) history.replaceState(null, "", location.pathname);
 if (params.get("spotify") === "ok") toast("Spotify ist verbunden");
 if (params.get("spotify") === "fehler") toast("Spotify-Verbindung hat nicht geklappt. Bitte nochmal versuchen.");
 if (params.has("spotify")) history.replaceState(null, "", location.pathname);
