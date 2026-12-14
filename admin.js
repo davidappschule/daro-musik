@@ -306,6 +306,7 @@ async function refresh() {
 
   renderNow(s.state);
   renderQueue(s.state);
+  $("queueClearBtn").classList.toggle("hidden", !s.queueBlocked);
   $("headEvent").textContent = s.eventName || "DaRo VT Musikwünsche";
   setStatus("credsStatus", s.appCreds !== "fehlt", "Eingetragen (" + s.appClientId + ")" + (s.appCreds === "cloudflare" ? ", kommt noch von Cloudflare. Einmal hier eintragen, dann ist es sicher." : "."), "Fehlt. Ohne diese Daten geht die Suche nicht.");
   setStatus("mailStatus", s.mailSetup, "Eingerichtet. Der Link geht an " + s.mailTo + ".", "Noch nicht eingerichtet.");
@@ -644,6 +645,16 @@ async function resetLogin(code) {
     toast(e.message);
   }
 }
+
+$("queueClearBtn").addEventListener("click", async () => {
+  try {
+    await api("/api/admin/queue-clear", {});
+    toast("Ok, Wünsche gehen wieder normal über die Warteschlange");
+    refresh().catch(() => {});
+  } catch (e) {
+    toast(e.message);
+  }
+});
 
 $("credsForm").addEventListener("submit", async (ev) => {
   ev.preventDefault();

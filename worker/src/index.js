@@ -7,7 +7,7 @@ import { DurableObject } from "cloudflare:workers";
 import { connect } from "cloudflare:sockets";
 
 // ---------- Einstellungen ----------
-const VERSION = "9";                 // damit man von außen prüfen kann, ob das Update hochgeladen ist
+const VERSION = "9.1";                 // damit man von außen prüfen kann, ob das Update hochgeladen ist
 const MAX_OPEN_WISHES = 10;          // offene Wünsche pro Handy
 const WISH_BATCH = 5;                // so viele Wünsche gehen direkt hintereinander
 const WISH_PAUSE_MS = 2 * 60 * 1000; // danach diese Pause
@@ -201,6 +201,10 @@ export class Party extends DurableObject {
         if (p === "/api/admin/app-creds") return json(await this.saveCreds(body));
         if (p === "/api/admin/mail") return json(await this.saveMail(body));
         if (p === "/api/admin/mail-test") return json(await this.mailTest());
+        if (p === "/api/admin/queue-clear") {
+          await this.save("strays", {});
+          return json({ ok: true });
+        }
       }
       if (p === "/") return new Response("DaRo VT Musikwünsche Backend läuft.", { headers: { "Content-Type": "text/plain; charset=utf-8" } });
       return json({ error: "Nicht gefunden" }, 404);
@@ -472,6 +476,7 @@ export class Party extends DurableObject {
       appCreds: c.id && c.secret ? c.source : "fehlt",
       appClientId: c.id ? c.id.slice(0, 6) + "…" : "",
       mailSetup: !!(mail && mail.user && mail.pass),
+      queueBlocked: Object.keys(await this.load("strays", {})).length > 0,
       mailTo: mail ? mail.to || mail.user : "",
       spotifyConnected: !!(sp && sp.refreshToken),
       fallbackUri: settings.fallbackUri || "",
@@ -503,6 +508,10 @@ export class Party extends DurableObject {
     const out = [];
     const c = await this.creds();
     if (!c.id || !c.secret) out.push("Die Spotify-App-Daten fehlen. Ohne sie geht die Suche nicht. Im Reiter Einrichten bei Spotify-App eintragen.");
+    const strays = await this.load("strays", {});
+    if (Object.keys(strays).length) {
+      out.push("In Spotify stehen noch Songs in der Warteschlange (z. B. eine Playlist, die du dort hinzugefügt hast). Wünsche starten deshalb mit hartem Übergang. Besser: Playlist in Spotify normal abspielen statt zur Warteschlange hinzufügen.");
+    }
     if (!sp || !sp.refreshToken) out.push("Spotify ist nicht verbunden. Im Reiter Einrichten bei Spotify-Verbindung neu verbinden.");
     if (settings.running) {
       const err = await this.recentError(3 * 60 * 1000);
@@ -573,15 +582,14 @@ export class Party extends DurableObject {
     const queue = sortQueue(await this.load("queue", []));
     let playing = null;
     if (!upNext && queue.length) {
-      // Wunsch direkt bei Spotify einreihen, dann weiterschalten
+      // Wunsch bei Spotify einreihen, dann weiterschalten
       const w = queue.shift();
-      await this.spotify("POST", `/me/player/queue?uri=${encodeURIComponent(w.track.uri)}`);
-      upNext = { wishId: w.wishId, track: w.track, sentAt: Date.now() };
-      await this.save("upNext", upNext);
       await this.save("queue", queue);
+      upNext = await this.sendWish(w);
     }
     if (upNext) playing = upNext.track.title;
-    await this.spotify("POST", "/me/player/next");
+    if (upNext && upNext.direct && !upNext.played) await this.playDirect(upNext);
+    else await this.spotify("POST", "/me/player/next");
     await this.syncNow();
     return { ok: true, playing };
   }
@@ -1361,7 +1369,7 @@ export class Party extends DurableObject {
       for (const [k, at] of Object.entries(played)) if (Date.now() - at > 2 * REPLAY_BLOCK_MS) delete played[k];
       await this.save("played", played);
       // "Lief gerade": der vorherige Song kommt oben in die Liste
-      if (prev && prev.track) {
+      if (prev && prev.track && !prev.skipped) {
         const history = await this.load("history", []);
         if (!history.length || history[0].id !== prev.track.id) {
           history.unshift(prev.track);
@@ -1370,6 +1378,39 @@ export class Party extends DurableObject {
       }
     }
     return upNext;
+  }
+
+  // Wunsch an Spotify geben. Normal über die Warteschlange (weicher Übergang).
+  // Stehen dort schon andere Songs (z. B. eine ganze Playlist), landet der Wunsch hinten.
+  // Das merken wir und starten den Wunsch dann selbst ("direct").
+  async sendWish(w) {
+    const strays = await this.load("strays", {});
+    for (const [u, at] of Object.entries(strays)) if (Date.now() - at > DAY_MS) delete strays[u];
+    let direct = Object.keys(strays).length > 0; // Warteschlange war schon voll und ist es noch
+    if (!direct) {
+      await this.spotify("POST", `/me/player/queue?uri=${encodeURIComponent(w.track.uri)}`);
+      try {
+        const q = await this.spotify("GET", "/me/player/queue");
+        const list = (q && q.queue) || [];
+        const idx = list.findIndex((t) => t && t.uri === w.track.uri);
+        if (list.length && idx !== 0) {
+          direct = true;
+          strays[w.track.uri] = Date.now(); // dieser Eintrag steckt jetzt hinten in Spotify fest
+        }
+      } catch (e) {
+        // Wenn das Nachschauen nicht klappt, bleibt es beim normalen Weg
+      }
+    }
+    await this.save("strays", strays);
+    const upNext = { wishId: w.wishId, track: w.track, sentAt: Date.now(), direct };
+    await this.save("upNext", upNext);
+    return upNext;
+  }
+
+  async playDirect(upNext) {
+    await this.spotify("PUT", "/me/player/play", { uris: [upNext.track.uri] });
+    upNext.played = true;
+    await this.save("upNext", upNext);
   }
 
   // Vergleichswert ohne die laufende Uhrzeit, damit nur echte Änderungen gesendet werden
@@ -1409,17 +1450,37 @@ export class Party extends DurableObject {
       await this.save("upNext", null);
     }
 
+    // Ein Wunsch, der früher in die volle Spotify-Warteschlange gerutscht ist, taucht jetzt auf: überspringen
+    const strays = await this.load("strays", {});
+    const nowSaved = await this.load("now", null);
+    if (strays[pb.item.uri] && !(nowSaved && nowSaved.wishId) && pb.progress_ms < 15000) {
+      delete strays[pb.item.uri];
+      await this.save("strays", strays);
+      // nicht unter "Lief gerade" eintragen
+      const cur = await this.load("now", null);
+      if (cur) await this.save("now", Object.assign(cur, { skipped: true }));
+      await this.spotify("POST", "/me/player/next");
+      await this.broadcast();
+      return 2500;
+    }
+
     let next;
     if (!pb.is_playing) {
       next = 15000;
+    } else if (upNext && upNext.direct && !upNext.played) {
+      // Spotify-Warteschlange ist voll: Wunsch kurz vor Songende selbst starten
+      if (remaining <= 2000) {
+        await this.playDirect(upNext);
+        next = 3000;
+      } else {
+        next = Math.min(remaining - 1500, 60000);
+      }
     } else if (queue.length && !upNext && remaining <= LEAD_MS) {
       sortQueue(queue);
       const w = queue.shift(); // meiste Stimmen
-      await this.spotify("POST", `/me/player/queue?uri=${encodeURIComponent(w.track.uri)}`);
-      upNext = { wishId: w.wishId, track: w.track, sentAt: Date.now() };
-      await this.save("upNext", upNext);
       await this.save("queue", queue);
-      next = remaining + 3000;
+      upNext = await this.sendWish(w);
+      next = upNext.direct ? Math.max(remaining - 1500, 200) : remaining + 3000;
     } else if (queue.length && !upNext) {
       next = Math.min(remaining - LEAD_MS, 60000);
     } else {
